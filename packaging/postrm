@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 if [ "$1" = purge ]; then
-    for file in mode rgb mode.tmp rgb.tmp; do
+    for file in mode rgb curve curve.tmp mode.tmp rgb.tmp; do
         if [ -f "/var/lib/nitrochill/$file" ]; then unlink "/var/lib/nitrochill/$file"; fi
     done
     rmdir /var/lib/nitrochill 2>/dev/null || true

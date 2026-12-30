@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 case "${1:-}" in
-    ""|--preview) exec /usr/bin/python3 -Es /usr/lib/nitrochill/gui.py "$@" ;;
-    daemon) echo "Use systemctl to manage the service." >&2; exit 1 ;;
+    ""|--preview|--observe) exec /usr/bin/python3 -Es /usr/lib/nitrochill/gui.py "$@" ;;
+    daemon|driver|release-native) echo "Use systemctl to manage the service." >&2; exit 1 ;;
     *) exec /usr/bin/python3 -I /usr/lib/nitrochill/chill.py "$@" ;;
 esac

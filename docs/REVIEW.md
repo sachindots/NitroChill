@@ -1,14 +1,17 @@
-# NitroChill engineering review
+# NitroChill 0.3.0 engineering review
 
-## Current evidence
+## What was verified
 
-A single AN515-45 with BIOS V1.14 provided live CPU, Radeon and NVIDIA readings, two fan tachometers, an accepted Acer Turbo command and a visually verified rainbow wave. The five-minute timer and temperature triggers have software tests. One model and BIOS combination cannot establish support across the Nitro family.
+- One Acer Nitro AN515-45, Scala_CAS, BIOS V1.14, Ubuntu 26.04 and kernel 7.0.0-56-generic provided real high-load CPU and GPU temperatures, NVIDIA thermal flags and two tachometer readings. The candidate policy ran read-only alongside the installed 0.2 controller. It correctly called for maximum during sustained heat. The installed controller handled the live fan writes. The existing workload was left running.
+- The 0.3 dashboard was rendered with live measurements and simulated data. Only simulated previews are included in this repository. The earlier 0.2 service demonstrated both RPM readings, a timed boost and the rainbow Wave effect.
+- The kernel module compiled against Ubuntu 7.0.0-42, -43, -48 and -56 headers. Compilation is separate from testing a loaded driver.
+- Automated tests cover high load, bounded duty, cooldown, stale readings, graph retention, resume, timer cancellation, simulated stalls, partial command failures, rollback and native-model checks. The C test uses a fake transport to check the same fan commands that the driver sends.
+- The Ubuntu package and AppStream entry are validated offline. Keep the current controller running during intensive work. Upgrade when idle.
 
-## Highest priorities
+## Remaining risks
 
-1. **Prove physical cooling performance.** With both tachometers above 5,000 RPM, the test machine still reported a GPU thermal slowdown under a sustained workload. RPM verifies motion, not airflow or heat transfer. Check the vents, heatsinks and cooling assembly. To measure an improvement, compare similar workloads at the same room temperature, profile and power draw after maintenance. Stop if throttling persists. There is no verified temperature reduction claim.
-2. **Validate recovery on hardware.** The service and kernel try to return to Auto on exit, sleep and loss of the refresh signal. Test suspend, hibernate, abrupt service failure and uninstall on an idle machine across several boots. Verify the actual RPM response. An ACPI error or kernel hang can prevent recovery.
-3. **Reduce unnecessary noise.** Smart Fan uses firmware Auto and maximum, so transitions are audible. The thresholds and cooldowns are engineering choices. Calibrate them using sustained tests before offering more profiles. Intermediate duty settings would need a verified firmware fallback and evidence they never reduce needed cooling.
-4. **Improve monitoring.** RPM can be missing or stale. Detect implausible, unchanged readings during controlled speed changes. Compare NVIDIA command-line sampling overhead with a short-lived NVML session and verify the discrete GPU continues entering runtime sleep.
-5. **Expand compatibility carefully.** Collect model-specific WMI evidence for each additional board and test with both single-color and RGB keyboards. Prefer upstream hwmon control once the target kernel supports the board. Keep hardware writes disabled on unverified models.
-6. **Strengthen release verification.** Add kernel build coverage, reproducible builds and signed release artifacts. A checksum verifies file integrity only when obtained from a trusted source. The current package is a community preview.
+1. **No demonstrated temperature improvement.** High fan speeds and thermal throttling can occur together. Check vents and heatsinks before comparing similar workloads, room temperatures and power profiles. Never defeat temperature limits to benchmark cooling.
+2. **Intermediate duty remains experimental.** These settings use the Acer fan methods described by [Linux 7.0](https://github.com/torvalds/linux/blob/v7.0/drivers/platform/x86/acer-wmi.c) and the [AN515-45 kernel patch](https://lkml.iu.edu/2612.2/13735.html). The new steps were tested in software only. Firmware may ignore a request or select a different RPM. The 3,900 RPM takeover guard is a conservative heuristic. It cannot guarantee that Auto would not have chosen a higher speed later. Keep the curve off until a supervised, cool first run.
+3. **Recovery needs physical coverage.** Test suspend, hibernation, shutdown, service loss and expiry while idle on a spare machine. A module timeout, service cleanup or ACPI request cannot guarantee recovery if firmware hangs. The native backend has no module timeout and never requests intermediate speeds.
+4. **Additional models are provisional.** Native mode is restricted to named machines with both fan channels in Acer's kernel hwmon driver. It has been tested on fake sysfs devices only. Verify real Auto, Turbo and both tachometers separately for every model and BIOS.
+5. **Distribution and monitoring.** A kernel update can require driver changes. File checksums protect against corruption when compared with trusted copies. Future work includes signed release artifacts, offline build automation, testing NVIDIA polling overhead and more hardware reports.

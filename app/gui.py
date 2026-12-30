@@ -7,6 +7,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Gdk', '4.0')
 from gi.repository import Gdk, Gio, GLib, Gtk
 import chill
+import graphs
 
 STYLE = b"""
 window.main { background: #10151d; color: #f0f4fb; font: 14px sans-serif; }
@@ -81,11 +82,12 @@ def demo():
 
 
 class Window:
-    def __init__(self, app, preview):
+    def __init__(self, app, preview, observe=False):
+        self.observe = observe
         self.preview = preview
         self.win = Gtk.ApplicationWindow(application=app, title='NitroChill', default_width=730)
         self.win.add_css_class('main')
-        self.win.set_default_size(730, 660)
+        self.win.set_default_size(756, 740)
         self.win.set_icon_name('nitrochill')
         header = Gtk.HeaderBar()
         brand = row(8)
@@ -97,7 +99,8 @@ class Window:
         brand.append(logo)
         brand.append(label('NitroChill', 'title'))
         header.set_title_widget(brand)
-        header.pack_start(label('NITRO  /  AN515-45', 'subtitle'))
+        model = 'AN515-45' if preview else chill.read(chill.DMI / 'product_name').split(' ')[-1]
+        header.pack_start(label(f'{model}   /   0.3', 'subtitle'))
         self.badge = label('', 'ok')
         header.pack_end(self.badge)
         self.win.set_titlebar(header)
@@ -150,6 +153,54 @@ class Window:
         self.warning.set_max_width_chars(80)
         fans.append(self.warning)
         content.append(fans)
+        nav = row(8)
+        nav.add_css_class('modes')
+        nav.set_homogeneous(True)
+        self.stack = Gtk.Stack()
+        self.tabs = {}
+        for key, name in [('history','History'),('curve','Fan curve'),('keyboard','Keyboard')]:
+            self.tabs[key] = button(name, lambda k=key: self.page(k))
+            nav.append(self.tabs[key])
+        content.append(nav)
+        content.append(self.stack)
+        block = column(8, 'panel')
+        toolbar = row()
+        self.metric = Gtk.DropDown.new_from_strings(['Temperature', 'Fan speed'])
+        self.metric.set_tooltip_text('Choose graph')
+        self.metric.connect('notify::selected', self.graph_options)
+        toolbar.append(self.metric)
+        self.summary = label('', 'subtitle', True)
+        toolbar.append(self.summary)
+        self.period = Gtk.DropDown.new_from_strings(['1 min', '5 min', '15 min', '1 hour'])
+        self.period.set_selected(1)
+        self.period.set_tooltip_text('Maximum time displayed')
+        self.period.connect('notify::selected', self.graph_options)
+        toolbar.append(self.period)
+        block.append(toolbar)
+        self.chart = graphs.Chart()
+        self.local = chill.History()
+        self.last_read = 0
+        if self.preview:
+            self.chart.samples = graphs.simulated()
+            self.chart.samples[-1].update(demo())
+        block.append(self.chart)
+        self.graph_note = label('')
+        block.append(self.graph_note)
+        self.stack.add_named(block, 'history')
+        curve = column(8, 'panel')
+        head = row()
+        head.append(label('Smart Fan', 'section', True))
+        self.switch = button('Enable smooth curve', self.toggle_curve)
+        head.append(self.switch)
+        curve.append(head)
+        self.curve_plot = graphs.Chart(curve=True)
+        curve.append(self.curve_plot)
+        tip = label('Preview · Shared fan target for the hottest sensor relative to its limit. Heavy load or throttling skips directly to maximum.')
+        tip.set_wrap(True)
+        tip.set_max_width_chars(84)
+        curve.append(tip)
+        self.stack.add_named(curve, 'curve')
+        self.smooth = False
         keyboard = column(11, 'panel')
         title = row()
         title.append(label('Keyboard', 'section', True))
@@ -190,7 +241,8 @@ class Window:
         self.apply = button('Apply lighting', self.apply_rgb, 'apply')
         controls.append(self.apply)
         keyboard.append(controls)
-        content.append(keyboard)
+        self.stack.add_named(keyboard, 'keyboard')
+        self.page('history')
         self.message = label('Smart Fan watches heat trends, processor load and NVIDIA thermal limits.')
         self.message.set_wrap(True)
         self.message.set_max_width_chars(85)
@@ -202,6 +254,44 @@ class Window:
         self.refresh()
         self.win.present()
         GLib.timeout_add_seconds(1, self.update)
+
+    def page(self, key):
+        self.stack.set_visible_child_name(key)
+        for name, btn in self.tabs.items():
+            if name == key:
+                btn.add_css_class('selected')
+            else:
+                btn.remove_css_class('selected')
+
+    def toggle_curve(self):
+        self.send('curve off' if self.smooth else 'curve on')
+
+    def graph_options(self, *_):
+        self.chart.seconds = graphs.PERIODS[self.period.get_selected()]
+        self.chart.rpm = self.metric.get_selected() == 1
+        self.chart.queue_draw()
+        series = graphs.FANS if self.chart.rpm else graphs.TEMPS
+        rows = self.chart.samples
+        if not rows:
+            self.summary.set_text('')
+            self.graph_note.set_text('No recent readings.')
+            return
+        window = [r for r in rows if rows[-1]['timestamp']-r['timestamp'] <= self.chart.seconds]
+        valid = [r[k] for r in window for k,_ in series if r.get(k) is not None]
+        units = ' rpm' if self.chart.rpm else '°C'
+        self.summary.set_text('Peak  ' + (f'{max(valid):g}'+units if valid else '—'))
+        seconds = window[-1]['timestamp']-window[0]['timestamp']
+        self.graph_note.set_text(f'{graphs.duration(seconds)} recorded   ·   Hover to inspect   ·   Orange marks NVIDIA thermal throttling.')
+
+    def update_chart(self, s):
+        if not self.preview and s and s.get('timestamp') != self.last_read:
+            self.last_read = s['timestamp']
+            records = chill.history() if s.get('version') else []
+            if not records:
+                self.local.add(s)
+                records = [dict(zip(chill.HISTORY_KEYS, values)) for values in self.local.records]
+            self.chart.samples = records
+        self.graph_options()
 
     def refresh(self, *_):
         mode = self.effect.get_selected()
@@ -267,24 +357,47 @@ class Window:
         self.send(' '.join(['rgb', *map(str, fields), *self.colors]))
 
     def send(self, command):
+        if self.observe:
+            return
         if self.preview:
             self.message.set_text('Preview only. No hardware commands are sent.')
             return
         try:
             chill.request(command)
-            self.message.set_text('Lighting sent and saved.' if command.startswith('rgb')
-                                  else 'Cooling mode updated.')
+            if command.startswith('rgb'):
+                self.message.set_text('Lighting sent and saved.')
+            elif command == 'curve on':
+                self.message.set_text('Curve enabled. Select Smart Fan to use it.')
+            else:
+                self.message.set_text('Cooling mode updated.')
             self.update()
         except (ValueError, OSError) as err:
             self.message.set_text(f'Could not apply change. {err}')
 
     def update(self):
         s = demo() if self.preview else chill.status()
-        self.badge.set_text('Preview' if self.preview else 'Live' if s else 'Offline')
+        if not s and self.last_read:
+            self.chart.samples = []
+            self.local = chill.History()
+            self.last_read = 0
+        self.update_chart(s)
+        self.smooth = s.get('smooth', self.preview)
+        supported = s.get('curve_supported', self.preview)
+        self.switch.set_sensitive(supported and not self.observe)
+        self.switch.set_label(('Disable smooth curve' if self.smooth else 'Enable smooth curve')
+                              if supported else 'Preview only')
+        self.tabs['keyboard'].set_visible(not s.get('native', False))
+        self.tabs['curve'].set_visible(not s.get('native', False))
+        if self.observe:
+            self.message.set_text('Read-only monitor   ·   The installed service controls the fans.')
+            self.message.set_visible(not s.get('warning'))
+        elif s.get('native'):
+            self.message.set_text('Native Acer control   ·   Only firmware Auto and Turbo are available.')
+        self.badge.set_text('Preview' if self.preview else 'Offline' if not s else 'Read only' if self.observe else 'Live')
         self.warning.set_text(s.get('warning', ''))
         self.warning.set_visible(bool(s.get('warning')))
         for btn in [*self.buttons.values(), self.apply]:
-            btn.set_sensitive(bool(s))
+            btn.set_sensitive(bool(s) and not self.observe)
         for key, (value, bar, load) in self.cards.items():
             t, pct = s.get(key), s.get(key + '_load')
             asleep = key == 'gpu' and s.get('gpu_state') == 'asleep'
@@ -295,7 +408,8 @@ class Window:
             self.rpm.set_text('RPM unavailable')
             self.fan_status.set_text('Service unavailable. Run nitrochill check in a terminal.')
             return True
-        if not self.initialized:
+        if not self.initialized or (self.observe and s.get('lighting') != getattr(self, 'known_light', None)):
+            self.known_light = s.get('lighting')
             self.initialized = True
             if s['lighting']:
                 fields = s['lighting'].split()
@@ -320,6 +434,8 @@ class Window:
             elif k == ('smart' if s['mode'] == 'adaptive' else s['mode']) and not remaining:
                 widget.add_css_class('selected')
         state = 'Max requested' if s['requested'] == 'turbo' else 'Acer Auto'
+        if s['requested'].isdigit():
+            state = s['requested'] + '% requested'
         if remaining:
             state += f'  ·  {remaining//60}:{remaining%60:02d} remaining'
         self.fan_status.set_text(state + '  —  ' + s['reason'])
@@ -330,7 +446,7 @@ class Window:
         return True
 
 
-def run(preview):
+def run(preview, observe=False):
     app = Gtk.Application(application_id='io.github.sachindots.NitroChill',
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
     Gtk.Window.set_default_icon_name('nitrochill')
@@ -338,10 +454,10 @@ def run(preview):
         style = Gtk.CssProvider()
         style.load_from_data(STYLE)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), style, 800)
-        application.window = Window(application, preview)
+        application.window = Window(application, preview, observe)
     app.connect('activate', activate)
     return app.run([])
 
 
 if __name__ == '__main__':
-    sys.exit(run('--preview' in sys.argv))
+    sys.exit(run('--preview' in sys.argv, '--observe' in sys.argv))

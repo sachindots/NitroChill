@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """NitroChill sensor reader, control policy, local service and CLI."""
+from collections import deque
+import csv
 import ctypes
 import json
 from pathlib import Path
@@ -16,6 +18,13 @@ WMI = Path('/sys/bus/wmi/devices/7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56')
 RUN = Path('/run/nitrochill')
 STATE = Path('/var/lib/nitrochill')
 SAMPLE = 3
+VERSION = '0.3.0'
+NATIVE_MODELS = {'Nitro AN515-58', 'Predator PH16-72', 'Predator PHN16-72', 'Predator PT14-51'}
+DMI = Path('/sys/class/dmi/id')
+ACER_HWMON = Path('/sys/devices/platform/acer-wmi/hwmon')
+STEPS = '70 75 80 85 90 95'
+HISTORY_KEYS = ('timestamp', 'cpu', 'gpu', 'igpu', 'cpu_rpm', 'gpu_rpm',
+                'cpu_load', 'gpu_load', 'igpu_load', 'thermal_slowdown', 'requested')
 LIMITS = {'cpu': 85, 'gpu': 78, 'igpu': 80}
 NAMES = {'cpu': 'CPU', 'gpu': 'NVIDIA', 'igpu': 'Radeon'}
 EFFECTS = ['Static', 'Breathing', 'Neon', 'Wave', 'Shifting', 'Zoom']
@@ -50,12 +59,24 @@ def atomic(path, value):
     tmp.replace(path)
 
 
-def conflicts():
+def native_device():
+    if read(DMI / 'sys_vendor') != 'Acer' or read(DMI / 'product_name') not in NATIVE_MODELS:
+        return None
+    for d in ACER_HWMON.glob('hwmon*'):
+        if read(d / 'name') == 'acer' and all((d / a).exists() for a in (
+                'fan1_input', 'fan2_input', 'pwm1_enable', 'pwm2_enable')):
+            return d
+    return None
+
+
+def conflicts(native=False):
     modules = ('acer_fan_ctl', 'acer_kbd_rgb', 'linuwu_sense', 'facer',
                'acer_nitro_ec', 'acer_rgb', 'acer_wmi_gaming')
     for mod in modules:
         if Path('/sys/module', mod).exists():
             return f'Competing driver loaded: {mod}'
+    if native:
+        return ''
     for d in Path('/sys/class/hwmon').glob('hwmon*'):
         if read(d / 'name').startswith('acer') and (d / 'pwm1_enable').exists():
             return 'Native Acer PWM is already available'
@@ -63,9 +84,13 @@ def conflicts():
 
 
 def check():
+    if read(DMI / 'product_name') in NATIVE_MODELS:
+        if not native_device():
+            return 'Required native Acer dual-fan hwmon controls missing'
+        return conflicts(native=True)
     for key, required in (('sys_vendor', 'Acer'), ('product_name', 'Nitro AN515-45'),
                           ('board_name', 'Scala_CAS')):
-        if read(Path('/sys/class/dmi/id', key)) != required:
+        if read(DMI / key) != required:
             return f'Unsupported hardware. Expected {required}.'
     if not WMI.exists():
         return 'Acer gaming WMI device missing'
@@ -114,7 +139,8 @@ def nvidia(device):
 
 
 class Sensors:
-    def __init__(self):
+    def __init__(self, native=None):
+        self.native = native
         self.before = cpu_ticks()
         self.nv = next((d for d in Path('/sys/bus/pci/devices').glob('*')
                         if read(d / 'vendor') == '0x10de'
@@ -123,13 +149,20 @@ class Sensors:
     def sample(self):
         hw = {read(d / 'name'): d for d in Path('/sys/class/hwmon').glob('hwmon*')}
         cpu = temp(hw['k10temp'] / 'temp1_input') if 'k10temp' in hw else None
+        if cpu is None and 'coretemp' in hw:
+            cpu = temp(hw['coretemp'] / 'temp1_input')
         integrated = busy = None
         if 'amdgpu' in hw:
             integrated = temp(hw['amdgpu'] / 'temp1_input')
             busy = number(read(hw['amdgpu'] / 'device/gpu_busy_percent'))
         gpu, gpu_load, state, slowdown = nvidia(self.nv)
-        raw = read(WMI / 'telemetry').split()
-        a, b, fallback = raw if len(raw) == 3 else ('', '', '')
+        if self.native:
+            a, b = (read(self.native / f'fan{i}_input') for i in (1, 2))
+            cpu = cpu or temp(self.native / 'temp1_input')
+            fallback = int(temp(self.native / 'temp2_input') or 0)
+        else:
+            raw = read(WMI / 'telemetry').split()
+            a, b, fallback = raw if len(raw) == 3 else ('', '', '')
         if gpu is None and state != 'asleep':
             gpu = number(fallback, 115, 5)
             if gpu is not None:
@@ -245,16 +278,140 @@ def write(path, line):
         f.write(line + '\n')
 
 
+class Curve:
+    """Only moderates non-emergency Smart Fan decisions."""
+    def __init__(self):
+        self.level = 0
+        self.warm_samples = 0
+        self.last_change = None
+        self.idle_at = None
+
+    @staticmethod
+    def target(margin):
+        # Relative to the closest limit. 18° below it starts at 70%.
+        if margin <= 0:
+            return 100
+        if margin > 18:
+            return 0
+        return min(95, 70 + 5 * int((18 - margin) // 3))
+
+    def step(self, s, now, boost):
+        if boost:
+            self.level = 100
+            self.last_change = now
+            self.warm_samples = 0
+            self.idle_at = None
+            return 100
+        if (s.get('cpu') is None or s.get('igpu') is None or
+                (s.get('gpu_state') != 'asleep' and s.get('gpu') is None) or
+                not all(s.get(k) for k in ('cpu_rpm', 'gpu_rpm'))):
+            self.__init__()
+            return 0
+        margin = min(v - s[k] for k, v in LIMITS.items() if s.get(k) is not None)
+        target = self.target(margin)
+        if target == 100 or s.get('thermal_slowdown'):
+            return self.step(s, now, True)
+        idle = (margin >= 10 and s.get('cpu_load') is not None and
+                (s.get('gpu_load') is not None or s.get('gpu_state') == 'asleep') and
+                all((s.get(k + '_load') or 0) < 35 for k in LIMITS))
+        if not idle:
+            self.idle_at = None
+        elif self.idle_at is None:
+            self.idle_at = now
+        elif now - self.idle_at >= 90:
+            target = 0
+        if not self.level:
+            self.warm_samples = self.warm_samples + 1 if target else 0
+            # Avoid taking over from fans already spinning quickly under Auto.
+            if (self.warm_samples < 2 or max(s['cpu_rpm'], s['gpu_rpm']) >= 3900):
+                return 0
+            self.level = target
+            self.last_change = now
+        elif target > self.level:
+            self.level = target
+            self.last_change = now
+        elif target < self.level and now - self.last_change >= 6:
+            # A one-degree deadband prevents hunting on bucket boundaries.
+            if self.level == 100 or not target or self.target(margin - 1) < self.level:
+                self.level = self.level - 5 if self.level > 70 else 0
+                self.last_change = now
+        return self.level
+
+
+class History:
+    def __init__(self):
+        self.records = deque(maxlen=3600 // SAMPLE + 1)
+
+    def add(self, state):
+        now = state['timestamp']
+        if self.records and now <= self.records[-1][0]:
+            return
+        while self.records and now - self.records[0][0] > 3600:
+            self.records.popleft()
+        self.records.append([state.get(k) for k in HISTORY_KEYS])
+
+    def save(self):
+        atomic(RUN / 'history.json', json.dumps(list(self.records), separators=(',', ':')))
+
+
+def history():
+    try:
+        rows = json.loads(read(RUN / 'history.json'))
+        return [dict(zip(HISTORY_KEYS, row, strict=True)) for row in rows]
+    except (ValueError, TypeError):
+        return []
+
+
+class Fans:
+    """Only the model-gated module accepts intermediate requests.
+    Native acer-wmi supports Auto (2) and Turbo (0) here, never manual PWM.
+    """
+    def __init__(self, native):
+        self.native = native
+        self.supports_steps = not native and read(WMI / 'steps') == STEPS
+        self.last_native = None
+
+    def apply(self, mode):
+        if not self.native:
+            if mode.isdigit() and (not self.supports_steps or mode not in STEPS.split()):
+                raise ValueError('Unavailable duty step')
+            if mode != 'auto' or read(WMI / 'cooling') != 'auto':
+                write(WMI / 'cooling', mode)
+            return
+        if mode not in ('auto', 'turbo'):
+            raise ValueError('Native Acer fans accept Auto and Turbo only')
+        value = '0' if mode == 'turbo' else '2'
+        nodes = [self.native / f'pwm{i}_enable' for i in (1, 2)]
+        if mode == self.last_native and all(read(p) == value for p in nodes):
+            return
+        try:
+            for node in nodes:
+                write(node, value)
+        except OSError:
+            for node in nodes:
+                try:
+                    write(node, '2')
+                except OSError:
+                    pass
+            raise
+        self.last_native = mode
+
+
 class Controller:
     def __init__(self):
+        self.native = native_device()
+        self.fans = Fans(self.native)
         self.policy = Policy('auto' if read(STATE / 'mode') == 'auto' else 'smart')
-        self.light = read(STATE / 'rgb')
+        self.light = '' if self.native else read(STATE / 'rgb')
+        self.curve = Curve()
+        self.smooth = self.fans.supports_steps and read(STATE / 'curve') == 'on'
+        self.records = History()
         self.light_error = ''
         self.trip = ''
-        self.started = None
-        self.last = None
+        self.fault = ''
+        self.started = self.maximum = self.last = None
         self.data = {}
-        self.sensors = Sensors()
+        self.sensors = Sensors(self.native)
 
     def restore_light(self):
         if self.light:
@@ -267,20 +424,30 @@ class Controller:
 
     def command(self, line, now):
         if line.startswith('rgb '):
+            if self.native:
+                raise ValueError('No keyboard writes on native hwmon models')
             packet = light_packet(line)
             write(WMI / 'lighting', packet)
             atomic(STATE / 'rgb', line)
             self.light = line
             self.light_error = ''
+        elif line in ('curve on', 'curve off'):
+            if not self.fans.supports_steps:
+                raise ValueError('The stepped fan driver is unavailable')
+            self.smooth = line == 'curve on'
+            self.fault = ''
+            self.curve = Curve()
+            atomic(STATE / 'curve', line.split()[1])
+            self.control(now)
         else:
             if self.trip and line == 'turbo':
-                self.policy.end = 0
                 raise ValueError('Check both fans, then select Auto to reset')
             self.policy.choose(line, now)
             if line != 'turbo':
                 atomic(STATE / 'mode', line)
             if line == 'auto':
                 self.trip = ''
+                self.curve = Curve()
             self.control(now, fresh=False)
         self.publish(now)
 
@@ -290,40 +457,65 @@ class Controller:
         boost, why = self.policy.decide(self.data, now)
         if self.started is not None and now - self.started >= 15 and fresh:
             if any(self.data.get(k) == 0 for k in ('cpu_rpm', 'gpu_rpm')):
-                self.trip = 'Fan reads 0 RPM in Turbo. Stop heavy work and check airflow.'
+                self.trip = 'Fan reads 0 RPM. Stop heavy work and check airflow.'
                 self.policy.end = 0
+        duty = 100 if boost else 0
         if self.trip:
-            boost, why = False, self.trip
-        mode = 'turbo' if boost else 'auto'
-        if boost or self.last != mode or read(WMI / 'cooling') == 'turbo':
-            write(WMI / 'cooling', mode)
-        if boost and self.started is None:
-            self.started = now
-        elif not boost:
+            duty, why = 0, self.trip
+        elif self.smooth and self.policy.mode == 'smart':
+            duty = self.curve.step(self.data, now, boost)
+            if 0 < duty < 100:
+                why = 'Smooth curve'
+        mode = 'turbo' if duty == 100 else str(duty) if duty else 'auto'
+        try:
+            self.fans.apply(mode)
+        except OSError:
+            if mode in ('auto', 'turbo'):
+                raise
+            self.fans.apply('auto')
+            mode, why = 'auto', 'Curve command failed'
+            self.smooth = False
+            self.fault = 'Curve disabled after a firmware error. Check the fans.'
+            atomic(STATE / 'curve', 'off')
+        if mode == 'auto':
             self.started = None
+        elif self.started is None:
+            self.started = now
+        if mode != 'turbo':
+            self.maximum = None
+        elif self.maximum is None:
+            self.maximum = now
         self.last, self.reason = mode, why
 
-    def publish(self, now):
-        warning = ''
+    def publish(self, now, record=False):
+        warning = self.fault
         if self.data.get('thermal_slowdown'):
             warning = 'NVIDIA is throttling due to heat. Ease the workload and check airflow.'
-        elif self.started is not None and now - self.started >= 60 and (
+        elif self.maximum is not None and now - self.maximum >= 60 and (
                 (self.data.get('cpu') or 0) >= 90 or (self.data.get('gpu') or 0) >= 85):
             warning = 'Still hot after a minute at maximum. Reduce load and check the vents.'
         data = dict(self.data, warning=warning, requested=self.last, reason=self.reason, mode=self.policy.mode,
                     remaining=max(0, int(self.policy.end - now)), lighting=self.light,
-                    light_error=self.light_error, trip=self.trip, timestamp=now)
+                    light_error=self.light_error, trip=self.trip, timestamp=now, version=VERSION,
+                    curve_supported=self.fans.supports_steps, smooth=self.smooth, native=bool(self.native))
         atomic(RUN / 'status.json', json.dumps(data))
+        if record:
+            self.records.add(data)
+            try:
+                self.records.save()
+            except OSError:
+                pass  # Monitoring I/O must not stop the control loop.
 
     def tick(self):
         now = clock()
         if hasattr(self, 'previous') and now - self.previous > 12:
             self.policy = Policy(self.policy.mode)
-            self.started = None
+            self.curve = Curve()
+            self.started = self.maximum = None
             self.restore_light()
         self.previous = now
         self.control(now)
-        self.publish(now)
+        self.publish(now, record=True)
 
 
 def clock():
@@ -365,7 +557,7 @@ def stop(*_):
 
 def daemon():
     reason = check()
-    if reason or not (WMI / 'cooling').exists():
+    if reason or not (native_device() or (WMI / 'cooling').exists()):
         raise SystemExit(reason or 'NitroChill driver unavailable')
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
@@ -386,7 +578,7 @@ def daemon():
                 if select.select([server], [], [], max(0, deadline - clock()))[0]:
                     process(server, ctl)
     finally:
-        write(WMI / 'cooling', 'auto')
+        ctl.fans.apply('auto')
 
 
 def request(command):
@@ -412,28 +604,43 @@ def status():
 def main(args):
     if args == ['daemon']:
         daemon()
+    elif args == ['history']:
+        writer = csv.DictWriter(sys.stdout, fieldnames=HISTORY_KEYS)
+        writer.writeheader()
+        writer.writerows(history())
+    elif args == ['release-native']:
+        # systemd also runs this after an unexpected exit (including SIGKILL).
+        native = native_device()
+        if native and (RUN / 'control').exists():
+            Fans(native).apply('auto')
+    elif args == ['driver']:
+        reason = check()
+        if reason:
+            raise SystemExit(reason)
+        if not native_device():
+            subprocess.run(['/usr/sbin/modprobe', 'nitrochill'], check=True)
     elif args == ['check']:
         reason = check()
-        print(reason or 'Acer Nitro AN515-45 · gaming WMI detected')
-        print('Driver:', 'ready' if (WMI / 'cooling').exists() else 'unavailable')
+        print(reason or read(DMI / 'product_name') + (' · Acer hwmon' if native_device() else ' · gaming WMI'))
+        print('Driver:', 'ready' if native_device() or (WMI / 'cooling').exists() else 'unavailable')
         print('Service:', 'online' if status() else 'offline')
         return int(bool(reason))
     elif args == ['status']:
         state = status()
         if not state:
             print('Service offline. Read-only sensor snapshot:')
-            sensors = Sensors()
+            sensors = Sensors(native_device())
             time.sleep(0.5)
             state = sensors.sample()
         print(json.dumps(state, indent=2))
-    elif args in (['auto'], ['smart'], ['adaptive'], ['turbo']) or args[:1] == ['rgb']:
+    elif args in (['auto'], ['smart'], ['adaptive'], ['turbo'], ['curve','on'], ['curve','off']) or args[:1] == ['rgb']:
         try:
             request(' '.join(args))
             print('OK')
         except (OSError, ValueError) as err:
             raise SystemExit(str(err))
     else:
-        print('nitrochill [check | status | auto | smart | turbo | rgb MODE SPEED BRIGHTNESS DIR HEX1 HEX2 HEX3 HEX4]')
+        print('nitrochill [check | status | history | auto | smart | turbo | curve on/off | rgb MODE SPEED BRIGHTNESS DIR HEX1 HEX2 HEX3 HEX4]')
         return int(args != ['--help'])
 
 

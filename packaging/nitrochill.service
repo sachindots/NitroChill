@@ -1,5 +1,5 @@
 [Unit]
-Description=NitroChill adaptive cooling for the Acer Nitro AN515-45
+Description=NitroChill adaptive cooling for supported Acer laptops
 After=systemd-modules-load.service systemd-logind.service
 StartLimitIntervalSec=60
 StartLimitBurst=3
@@ -7,8 +7,9 @@ StartLimitBurst=3
 [Service]
 Type=simple
 ExecStartPre=/usr/bin/python3 -I /usr/lib/nitrochill/chill.py check
-ExecStartPre=+/usr/sbin/modprobe nitrochill
+ExecStartPre=+/usr/bin/python3 -I /usr/lib/nitrochill/chill.py driver
 ExecStart=/usr/bin/python3 -I /usr/lib/nitrochill/chill.py daemon
+ExecStopPost=/usr/bin/python3 -I /usr/lib/nitrochill/chill.py release-native
 Restart=on-failure
 RestartSec=4
 TimeoutStopSec=8

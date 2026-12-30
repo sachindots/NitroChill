@@ -18,7 +18,7 @@
 #define SET_LED 2
 #define SYS_INFO 5
 #define ZONE_COLOR 6
-#define FAN_MODE 14
+#include "fan_commands.h"
 #define LIGHT_EFFECT 20
 #define LEASE (15 * HZ)
 
@@ -27,7 +27,7 @@ struct chill {
 	struct mutex lock;
 	struct delayed_work expiry;
 	unsigned long deadline;
-	bool boosted;
+	unsigned int duty;
 	bool paused;
 };
 
@@ -67,16 +67,27 @@ done:
 	return err;
 }
 
-/* Bitmap 0 and 3 selects both fans. Modes 1 and 2 are Auto and Turbo. */
-static int set_fans(struct chill *c, bool boost)
+static int fan_request(void *context, unsigned int method, unsigned int value)
 {
-	u64 mode = boost ? 2 : 1;
-	__le64 request = cpu_to_le64(0x9 | (mode << 16) | (mode << 22));
+	__le64 payload = cpu_to_le64(value);
 	u64 result;
-	int err = invoke(c, FAN_MODE, &request, sizeof(request), &result);
 
-	if (!err)
-		c->boosted = boost;
+	return invoke(context, method, &payload, sizeof(payload), &result);
+}
+
+static int set_fans(struct chill *c, unsigned int duty)
+{
+	int err = nc_apply(c, fan_request, c->duty, duty);
+
+	/* The transport can fail after accepting a write. Unknown state must
+	 * never count as a successful refresh or skip a subsequent Auto. */
+	if (err) {
+		c->duty = 101;
+		if (duty && !nc_apply(c, fan_request, c->duty, 0))
+			c->duty = 0;
+	} else {
+		c->duty = duty;
+	}
 	return err;
 }
 
@@ -85,12 +96,12 @@ static void expire(struct work_struct *work)
 	struct chill *c = container_of(to_delayed_work(work), struct chill, expiry);
 
 	mutex_lock(&c->lock);
-	if (c->boosted && !c->paused) {
+	if (c->duty && !c->paused) {
 		unsigned long now = jiffies;
 
 		if (time_before(now, c->deadline)) {
 			mod_delayed_work(system_wq, &c->expiry, c->deadline - now);
-		} else if (set_fans(c, false)) {
+		} else if (set_fans(c, 0)) {
 			dev_err_ratelimited(&c->wdev->dev, "Auto failed, retrying\n");
 			mod_delayed_work(system_wq, &c->expiry, 5 * HZ);
 		}
@@ -101,39 +112,54 @@ static void expire(struct work_struct *work)
 static ssize_t cooling_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct chill *c = dev_get_drvdata(dev);
+	unsigned int duty = READ_ONCE(c->duty);
 
-	return sysfs_emit(buf, "%s\n", READ_ONCE(c->boosted) ? "turbo" : "auto");
+	if (duty == 101)
+		return -EIO;
+	if (duty && duty < 100)
+		return sysfs_emit(buf, "%u\n", duty);
+	return sysfs_emit(buf, "%s\n", duty ? "turbo" : "auto");
 }
 
 static ssize_t cooling_store(struct device *dev, struct device_attribute *attr,
-			     const char *buf, size_t count)
+				 const char *buf, size_t count)
 {
 	struct chill *c = dev_get_drvdata(dev);
-	bool boost = sysfs_streq(buf, "turbo");
+	unsigned int duty;
 	int err = 0;
 
-	if (!boost && !sysfs_streq(buf, "auto"))
+	if (sysfs_streq(buf, "turbo"))
+		duty = 100;
+	else if (sysfs_streq(buf, "auto"))
+		duty = 0;
+	else if (kstrtouint(buf, 10, &duty) || !nc_valid(duty))
 		return -EINVAL;
+
 	mutex_lock(&c->lock);
 	if (c->paused) {
-		err = -EBUSY;
-		goto done;
+		mutex_unlock(&c->lock);
+		return -EBUSY;
 	}
-	if (boost != c->boosted) {
-		err = set_fans(c, boost);
-		/* A transport error might occur after the firmware saw Turbo. */
-		if (err && boost && set_fans(c, false))
-			c->boosted = true;
+	err = set_fans(c, duty);
+	if (c->duty) {
+		/* Bound an intermediate setting to two missed polls plus margin. */
+		unsigned long delay = err ? HZ : (duty < 100 ? 8 * HZ : LEASE);
+
+		c->deadline = jiffies + delay;
+		mod_delayed_work(system_wq, &c->expiry, delay);
 	}
-	if (c->boosted) {
-		c->deadline = jiffies + (err ? HZ : LEASE);
-		mod_delayed_work(system_wq, &c->expiry, err ? HZ : LEASE);
-	}
-done:
 	mutex_unlock(&c->lock);
-	return err ? err : count;
+	if (err)
+		return err;
+	return count;
 }
 static DEVICE_ATTR_RW(cooling);
+
+static ssize_t steps_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "70 75 80 85 90 95\n");
+}
+static DEVICE_ATTR_RO(steps);
 
 static int sensor(struct chill *c, u8 index)
 {
@@ -211,12 +237,15 @@ static ssize_t lighting_store(struct device *dev, struct device_attribute *attr,
 	}
 done:
 	mutex_unlock(&c->lock);
-	return err ? err : count;
+	if (err)
+		return err;
+	return count;
 }
 static DEVICE_ATTR_WO(lighting);
 
 static struct attribute *chill_attrs[] = {
-	&dev_attr_cooling.attr, &dev_attr_telemetry.attr, &dev_attr_lighting.attr, NULL
+	&dev_attr_cooling.attr, &dev_attr_steps.attr, &dev_attr_telemetry.attr,
+	&dev_attr_lighting.attr, NULL
 };
 ATTRIBUTE_GROUPS(chill);
 
@@ -245,8 +274,8 @@ static int pause_chill(struct device *dev)
 
 	mutex_lock(&c->lock);
 	c->paused = true;
-	if (c->boosted)
-		err = set_fans(c, false);
+	if (c->duty)
+		err = set_fans(c, 0);
 	mutex_unlock(&c->lock);
 	cancel_delayed_work_sync(&c->expiry);
 	if (err)
@@ -260,7 +289,7 @@ static int resume_chill(struct device *dev)
 
 	mutex_lock(&c->lock);
 	c->paused = false;
-	if (c->boosted && set_fans(c, false))
+	if (c->duty && set_fans(c, 0))
 		mod_delayed_work(system_wq, &c->expiry, HZ);
 	mutex_unlock(&c->lock);
 	return 0;

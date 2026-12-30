@@ -1,16 +1,43 @@
 #!/bin/sh
 set -eu
-if [ "$(cat /sys/class/dmi/id/sys_vendor)" != Acer ] ||
-   [ "$(cat /sys/class/dmi/id/product_name)" != "Nitro AN515-45" ] ||
-   [ "$(cat /sys/class/dmi/id/board_name)" != Scala_CAS ] ||
-   [ ! -d /sys/bus/wmi/devices/7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56 ]; then
-    echo "NitroChill supports Acer Nitro AN515-45 (Scala_CAS) with gaming WMI only." >&2
+if [ "$(cat /sys/class/dmi/id/sys_vendor)" != Acer ]; then
+    echo "Acer laptops only." >&2
     exit 1
 fi
-if [ ! -e "/lib/modules/$(uname -r)/build/Makefile" ]; then
-    echo "Install linux-headers-$(uname -r) first." >&2
-    exit 1
-fi
+case "$(cat /sys/class/dmi/id/product_name)" in
+    "Nitro AN515-45")
+        if [ "$(cat /sys/class/dmi/id/board_name)" != Scala_CAS ] ||
+           [ ! -d /sys/bus/wmi/devices/7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56 ]; then
+            echo "The Scala_CAS board with gaming WMI is required." >&2
+            exit 1
+        fi
+        if [ ! -e "/lib/modules/$(uname -r)/build/Makefile" ]; then
+            echo "Install linux-headers-$(uname -r) first." >&2
+            exit 1
+        fi
+        for d in /sys/devices/platform/acer-wmi/hwmon/hwmon*; do
+            if [ -f "$d/pwm1_enable" ]; then
+                echo "Native Acer fan controls already present. Avoid duplicate drivers." >&2
+                exit 1
+            fi
+        done
+        ;;
+    "Nitro AN515-58"|"Predator PH16-72"|"Predator PHN16-72"|"Predator PT14-51")
+        found=no
+        for d in /sys/devices/platform/acer-wmi/hwmon/hwmon*; do
+            if [ -f "$d/name" ] && [ "$(cat "$d/name")" = acer ] &&
+               [ -f "$d/fan1_input" ] && [ -f "$d/fan2_input" ] &&
+               [ -f "$d/pwm1_enable" ] && [ -f "$d/pwm2_enable" ]; then
+                found=yes
+            fi
+        done
+        if [ "$found" != yes ]; then
+            echo "Native Acer dual-fan hwmon controls missing." >&2
+            exit 1
+        fi
+        ;;
+    *) echo "Unsupported Acer model." >&2; exit 1 ;;
+esac
 for name in acer_fan_ctl acer_kbd_rgb linuwu_sense facer acer_nitro_ec acer_rgb acer_wmi_gaming; do
     if [ -d "/sys/module/$name" ]; then
         echo "Remove competing driver $name before installing." >&2

@@ -53,35 +53,36 @@ footer{padding-bottom:3rem}
   <section class="hero">
     <div>
       <div class="tag">Acer Nitro AN515-45 &nbsp; / &nbsp; Linux</div>
-      <h1>Fan control &amp;<br>keyboard RGB.</h1>
-      <p class="lead">Keep an eye on both fans, respond to rising temperatures and choose a color for each keyboard zone.</p>
-      <div class="actions"><a class="primary" href="https://github.com/sachindots/NitroChill/releases/download/v0.2.0/nitrochill_0.2.0_amd64.deb">Download .deb ↓</a>
-      <a href="https://github.com/sachindots/NitroChill/releases/tag/v0.2.0">Release notes</a></div>
-      <p class="notes">v0.2.0 preview &nbsp; · &nbsp; Ubuntu 26.04 &nbsp; · &nbsp; x86-64</p>
+      <h1>Fan curves &amp;<br>heat history.</h1>
+      <p class="lead">Track one hour of temperatures and fan speeds. Try the stepped cooling curve and customize four keyboard zones.</p>
+      <div class="actions"><a class="primary" href="https://github.com/sachindots/NitroChill/releases/download/v0.3.0/nitrochill_0.3.0_amd64.deb">Download .deb ↓</a>
+      <a href="https://github.com/sachindots/NitroChill/releases/tag/v0.3.0">Release notes</a></div>
+      <p class="notes">v0.3.0 preview &nbsp; · &nbsp; Ubuntu 26.04 &nbsp; · &nbsp; x86-64</p>
     </div>
     <figure><img src="preview.png" alt="NitroChill dashboard with two fan speeds, CPU and GPU load, Smart Fan, Turbo and a four-zone keyboard"><figcaption>Desktop preview with simulated readings</figcaption></figure>
   </section>
   <section class="features" aria-label="Features">
-    <article><div class="swatch"></div><h3>Smart Fan</h3><p>Watch for rising heat, sustained load and NVIDIA thermal throttling. Return to Acer Auto when the laptop cools.</p></article>
+    <article><div class="swatch"></div><h3>Smart Fan</h3><p>Enable six fan steps from 70% to 95%. High temperatures, sustained load and NVIDIA throttling still trigger maximum cooling.</p></article>
     <article><div class="swatch"></div><h3>Five-minute Turbo</h3><p>Request maximum speed on both fans with one click. The timer returns you to your previous mode.</p></article>
     <article><div class="swatch"></div><h3>Four-zone lighting</h3><p>Pick four static colors or one of five effects. Set brightness and speed, then save the look for your next boot.</p></article>
   </section>
   <section class="details" id="install">
     <article><h2>Check your model</h2>
-      <p>Only <b>Nitro AN515-45</b> with the <b>Scala_CAS</b> board is enabled. Tested on BIOS V1.14 with a Ryzen 7 5800H and RTX 3060 Laptop GPU. RGB requires the four-zone keyboard.</p>
+      <p>Full controls require <b>Nitro AN515-45</b> with the <b>Scala_CAS</b> board. Tested on BIOS V1.14 with a Ryzen 7 5800H and RTX 3060 Laptop GPU. RGB requires the four-zone keyboard. Four more Acer models have experimental native monitoring and Auto or Turbo controls.</p>
       <pre><code>cat /sys/class/dmi/id/product_name
 cat /sys/class/dmi/id/board_name</code></pre>
       <a href="https://github.com/sachindots/NitroChill#supported-models">Full compatibility table →</a>
     </article>
     <article><h2>Install on Ubuntu</h2>
-      <p>Save the package and <a href="https://github.com/sachindots/NitroChill/releases/download/v0.2.0/SHA256SUMS">SHA256SUMS</a> together. Open a terminal in that folder. This installs a community kernel driver and enables a background service.</p>
-      <pre><code>sha256sum --check SHA256SUMS
+      <p>Save the package and <a href="https://github.com/sachindots/NitroChill/releases/download/v0.3.0/SHA256SUMS">SHA256SUMS</a> together. Open a terminal in that folder. Installation enables a background service. The AN515-45 also needs a community kernel driver.</p>
+      <pre><code>sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install build-essential linux-headers-$(uname -r)
-sudo apt install ./nitrochill_0.2.0_amd64.deb
+sudo apt install ./nitrochill_0.3.0_amd64.deb
 nitrochill check
 nitrochill</code></pre>
       <p class="notes">Use one fan controller at a time. Pause heavy work before upgrading. Check airflow if thermal throttling persists.</p>
       <a href="https://github.com/sachindots/NitroChill/blob/main/docs/REVIEW.md">Read the limitations →</a>
+      <p class="notes">Already running NitroChill? <a href="https://github.com/sachindots/NitroChill/releases/download/v0.3.0/NitroChill-Monitor.pyz">Download the read-only monitor</a> and run <code>python3 NitroChill-Monitor.pyz</code> without interrupting cooling.</p>
     </article>
   </section>
 </main>
