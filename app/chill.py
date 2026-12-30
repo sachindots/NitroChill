@@ -2,7 +2,6 @@
 """NitroChill sensor reader, control policy, local service and CLI."""
 import ctypes
 import json
-import os
 from pathlib import Path
 import re
 import select
@@ -87,22 +86,31 @@ def utilization(previous, current):
 
 
 def nvidia(device):
+    unavailable = (None, None, 'unavailable', None)
     if device is None:
-        return None, None, 'unavailable'
+        return unavailable
     state = read(device / 'power/runtime_status')
     if state in ('suspended', 'suspending', 'resuming'):
-        return None, None, 'asleep'
+        return None, None, 'asleep', None
     if state != 'active' or not Path('/dev/nvidiactl').exists():
-        return None, None, 'unavailable'
-    try:
-        output = subprocess.check_output(
-            ['/usr/bin/nvidia-smi', '-i', device.name,
-             '--query-gpu=temperature.gpu,utilization.gpu', '--format=csv,noheader,nounits'],
-            text=True, timeout=1.5, stderr=subprocess.DEVNULL)
-        t, pct = output.strip().split(',')
-        return number(t, 115, 5), number(pct), 'active'
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None, None, 'unavailable'
+        return unavailable
+    fields = 'temperature.gpu,utilization.gpu'
+    flags = ',clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_thermal_slowdown'
+    for query in (fields + flags, fields):
+        try:
+            output = subprocess.check_output(
+                ['/usr/bin/nvidia-smi', '-i', device.name,
+                 '--query-gpu=' + query, '--format=csv,noheader,nounits'],
+                text=True, timeout=1.5, stderr=subprocess.DEVNULL)
+            t, pct, *reasons = [x.strip() for x in output.strip().split(',')]
+            slowdown = True if 'Active' in reasons else (
+                False if reasons == ['Not Active', 'Not Active'] else None)
+            return number(t, 115, 5), number(pct), 'active', slowdown
+        except subprocess.CalledProcessError:
+            continue  # An older driver may lack clock event fields.
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            break
+    return unavailable
 
 
 class Sensors:
@@ -119,7 +127,7 @@ class Sensors:
         if 'amdgpu' in hw:
             integrated = temp(hw['amdgpu'] / 'temp1_input')
             busy = number(read(hw['amdgpu'] / 'device/gpu_busy_percent'))
-        gpu, gpu_load, state = nvidia(self.nv)
+        gpu, gpu_load, state, slowdown = nvidia(self.nv)
         raw = read(WMI / 'telemetry').split()
         a, b, fallback = raw if len(raw) == 3 else ('', '', '')
         if gpu is None and state != 'asleep':
@@ -130,25 +138,44 @@ class Sensors:
         cpu_load = utilization(self.before, now)
         self.before = now
         return dict(cpu=cpu, cpu_load=cpu_load, igpu=integrated, igpu_load=busy,
-                    gpu=gpu, gpu_load=gpu_load, gpu_state=state,
+                    gpu=gpu, gpu_load=gpu_load, gpu_state=state, thermal_slowdown=slowdown,
                     cpu_rpm=number(a, 15000), gpu_rpm=number(b, 15000))
 
 
 class Policy:
-    def __init__(self, mode='adaptive'):
+    def __init__(self, mode='smart'):
         self.mode = mode
         self.end = 0
         self.cool_since = None
         self.high = 0
+        self.history = []
+        self.idle_since = None
         self.holding = False
 
     def choose(self, mode, now):
         if mode == 'turbo':
             self.end = now + 300
-        elif mode in ('auto', 'adaptive'):
-            self.__init__(mode)
+        elif mode in ('auto', 'smart', 'adaptive'):
+            self.__init__('smart' if mode == 'adaptive' else mode)
         else:
             raise ValueError('Unknown cooling mode')
+
+    def rising(self, s, now):
+        # Three real samples with a consistent upward trend. A single CPU
+        # boost spike or a stale sample after sleep cannot count as a trend.
+        if self.history and now - self.history[-1][0] < 2:
+            return []
+        self.history = (self.history + [(now, s)])[-3:]
+        if len(self.history) < 3 or now - self.history[0][0] > 9:
+            return []
+        rising = []
+        for k, limit in LIMITS.items():
+            first, middle, last = (data.get(k) for _, data in self.history)
+            if None in (first, middle, last) or not first < middle < last:
+                continue
+            if last >= limit - 5 and last - first >= 4 and (s.get(k + '_load') or 0) >= 55:
+                rising.append(NAMES[k])
+        return rising
 
     def decide(self, s, now):
         if now < self.end:
@@ -159,15 +186,36 @@ class Policy:
                if s.get(k) is not None and s[k] >= limit]
         busy = [NAMES[k] for k in LIMITS if (s.get(k + '_load') or 0) >= 90]
         self.high = self.high + 1 if busy else 0
-        if hot or self.high >= 2:
+        rising = self.rising(s, now)
+        if hot or self.high >= 2 or rising or s.get('thermal_slowdown'):
             self.holding = True
             self.cool_since = None
-            return True, ' + '.join(hot or busy) + (' temperature' if hot else ' load')
+            self.idle_since = None
+            if s.get('thermal_slowdown'):
+                return True, 'NVIDIA thermal limit'
+            if hot:
+                return True, ' + '.join(hot) + ' temperature'
+            if self.high >= 2:
+                return True, ' + '.join(busy) + ' load'
+            return True, ' + '.join(rising) + ' warming quickly'
         if s.get('cpu') is None:
             self.holding = False
             self.cool_since = None
             return False, 'CPU sensor unavailable · firmware control'
         if self.holding:
+            # Performance profiles sometimes settle a few degrees above the
+            # normal release point. Allow a quieter handoff after a longer idle.
+            idle = (s.get('cpu_load') is not None and
+                    all((s.get(k + '_load') or 0) < 35 for k in LIMITS) and
+                    all(s.get(k) is None or s[k] <= v - 3 for k, v in LIMITS.items()) and
+                    (s.get('gpu_state') == 'asleep' or s.get('gpu_load') is not None))
+            if not idle:
+                self.idle_since = None
+            elif self.idle_since is None:
+                self.idle_since = now
+            elif now - self.idle_since >= 90:
+                self.holding = False
+                return False, 'Low load for 90s'
             warm = any(s.get(k) is not None and s[k] > v - 7 for k, v in LIMITS.items())
             if warm or any((s.get(k + '_load') or 0) >= 75 for k in LIMITS):
                 self.cool_since = None
@@ -199,7 +247,7 @@ def write(path, line):
 
 class Controller:
     def __init__(self):
-        self.policy = Policy('auto' if read(STATE / 'mode') == 'auto' else 'adaptive')
+        self.policy = Policy('auto' if read(STATE / 'mode') == 'auto' else 'smart')
         self.light = read(STATE / 'rgb')
         self.light_error = ''
         self.trip = ''
@@ -239,9 +287,7 @@ class Controller:
     def control(self, now, fresh=True):
         if fresh:
             self.data = self.sensors.sample()
-            boost, why = self.policy.decide(self.data, now)
-        else:
-            boost, why = self.policy.decide(self.data, now)
+        boost, why = self.policy.decide(self.data, now)
         if self.started is not None and now - self.started >= 15 and fresh:
             if any(self.data.get(k) == 0 for k in ('cpu_rpm', 'gpu_rpm')):
                 self.trip = 'Fan reads 0 RPM in Turbo. Stop heavy work and check airflow.'
@@ -258,7 +304,13 @@ class Controller:
         self.last, self.reason = mode, why
 
     def publish(self, now):
-        data = dict(self.data, requested=self.last, reason=self.reason, mode=self.policy.mode,
+        warning = ''
+        if self.data.get('thermal_slowdown'):
+            warning = 'NVIDIA is throttling due to heat. Ease the workload and check airflow.'
+        elif self.started is not None and now - self.started >= 60 and (
+                (self.data.get('cpu') or 0) >= 90 or (self.data.get('gpu') or 0) >= 85):
+            warning = 'Still hot after a minute at maximum. Reduce load and check the vents.'
+        data = dict(self.data, warning=warning, requested=self.last, reason=self.reason, mode=self.policy.mode,
                     remaining=max(0, int(self.policy.end - now)), lighting=self.light,
                     light_error=self.light_error, trip=self.trip, timestamp=now)
         atomic(RUN / 'status.json', json.dumps(data))
@@ -374,14 +426,14 @@ def main(args):
             time.sleep(0.5)
             state = sensors.sample()
         print(json.dumps(state, indent=2))
-    elif args in (['auto'], ['adaptive'], ['turbo']) or args[:1] == ['rgb']:
+    elif args in (['auto'], ['smart'], ['adaptive'], ['turbo']) or args[:1] == ['rgb']:
         try:
             request(' '.join(args))
             print('OK')
         except (OSError, ValueError) as err:
             raise SystemExit(str(err))
     else:
-        print('nitrochill [check | status | auto | adaptive | turbo | rgb MODE SPEED BRIGHTNESS DIR HEX1 HEX2 HEX3 HEX4]')
+        print('nitrochill [check | status | auto | smart | turbo | rgb MODE SPEED BRIGHTNESS DIR HEX1 HEX2 HEX3 HEX4]')
         return int(args != ['--help'])
 
 

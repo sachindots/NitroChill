@@ -63,7 +63,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_asleep_gpu_not_polled(self):
         with patch.object(c, 'read', return_value='suspended'), patch('subprocess.check_output') as query:
-            self.assertEqual(c.nvidia(Path('fake')), (None, None, 'asleep'))
+            self.assertEqual(c.nvidia(Path('fake')), (None, None, 'asleep', None))
             query.assert_not_called()
 
     def test_bad_readings(self):
@@ -71,6 +71,53 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(c.number('65535', 15000))
         self.assertIsNone(c.utilization((5,3), (5,3)))
         self.assertEqual(c.utilization((5,3), (105,13)), 90)
+
+    def test_predictive_ramp_on_each_sensor(self):
+        for key, limit in c.LIMITS.items():
+            policy = c.Policy()
+            for t, gap in [(0, 10), (3, 8), (6, 5)]:
+                data = sample(**{key: limit-gap, key+'_load': 62})
+                boost, why = policy.decide(data, t)
+                self.assertEqual(boost, t == 6)
+            self.assertIn('warming quickly', why)
+
+    def test_ignore_spike_or_stale_history(self):
+        for values in [[(0,70),(3,83),(6,80)],[(0,70),(3,76),(18,81)]]:
+            policy = c.Policy()
+            for now, value in values:
+                self.assertFalse(policy.decide(sample(cpu=value, cpu_load=85), now)[0])
+
+    def test_thermal_flag(self):
+        policy = c.Policy()
+        self.assertTrue(policy.decide(sample(thermal_slowdown=True), 0)[0])
+        policy.choose('auto', 1)
+        self.assertFalse(policy.decide(sample(thermal_slowdown=True), 2)[0])
+
+    def test_light_load_release(self):
+        policy = c.Policy()
+        self.assertTrue(policy.decide(sample(cpu=90), 1)[0])
+        for t in range(3, 93, 3):
+            self.assertTrue(policy.decide(sample(cpu=80), t)[0])
+        self.assertFalse(policy.decide(sample(cpu=80), 93)[0])
+
+    def test_sustained_work_prevents_idle_release(self):
+        policy = c.Policy()
+        self.assertTrue(policy.decide(sample(cpu=90), 1)[0])
+        for t in range(3, 105, 3):
+            self.assertTrue(policy.decide(sample(cpu=80, gpu_load=64), t)[0])
+
+    def test_legacy_alias(self):
+        p = c.Policy('auto')
+        p.choose('adaptive', 0)
+        self.assertEqual(p.mode, 'smart')
+
+    def test_nvidia_diagnostics(self):
+        with patch.object(c, 'read', return_value='active'), patch.object(Path, 'exists', return_value=True):
+            with patch('subprocess.check_output', return_value='87, 62, Active, Not Active'):
+                self.assertEqual(c.nvidia(Path('fake')), (87, 62, 'active', True))
+            error = c.subprocess.CalledProcessError(1, 'nvidia-smi')
+            with patch('subprocess.check_output', side_effect=[error,'73, 45']):
+                self.assertEqual(c.nvidia(Path('fake')), (73, 45, 'active', None))
 
     def test_lighting(self):
         for mode in range(6):

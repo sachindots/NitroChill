@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Smart Fan, Turbo and four-zone RGB on the Acer Nitro AN515-45. Download the open-source Ubuntu package, check compatibility and read the guide.">
+<title>NitroChill for Linux · Acer Nitro AN515-45</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#69f4d3;--text:#edf4fb;--muted:#adbed3;--line:#273443}
+body{margin:0;background:#0c1119;color:var(--text);font:16px/1.6 system-ui,sans-serif}
+main,header,footer{width:min(1160px,90%);margin:auto}
+header,footer,nav,.word,.actions{display:flex;align-items:center;gap:1.4rem;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:1.4rem 0}
+header,section{border-bottom:1px solid var(--line)}
+.word{gap:.65rem;font-weight:800;letter-spacing:-.04em;font-size:1.4rem}
+a{color:var(--mint);text-underline-offset:4px}
+nav a,.word{color:var(--text);text-decoration:none}
+nav a:hover{text-decoration:underline}
+nav,footer,.notes,figcaption{font-size:.88rem}
+.hero{display:grid;align-items:center;grid-template-columns: .91fr 1.09fr;gap:4.8%;padding:clamp(3rem,7vw,6rem) 0}
+.tag{color:var(--mint);letter-spacing:.13em;text-transform:uppercase;font-size:.75rem;font-weight:750}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(3.2rem,5.7vw,5rem);line-height:1.04;letter-spacing:-.065em;margin:1rem 0 1.4rem}
+h2{font-size:clamp(1.65rem,3vw,2.3rem);line-height:1.1;letter-spacing:-.04em;margin-bottom:1rem}
+h3{font-size:1.2rem;letter-spacing:-.02em;margin-bottom:.4rem}
+p,figcaption,footer{color:var(--muted)}
+.lead{font-size:1.13rem;max-width:42ch}
+.actions{margin:1.8rem 0 .8rem;gap:1.1rem}
+.primary{color:#072821;font-weight:750;background:var(--mint);padding:.8rem 1.25rem;border-radius:10px;text-decoration:none}
+.primary:hover{background:#a5ffea}
+figure{margin:0;position:relative;min-width:0}
+figure:before{content:"";position:absolute;inset:12% 4%;background:linear-gradient(135deg,#37d1ba55,#667bfa66);filter:blur(75px);z-index:-1}
+figure img{width:100%;border-radius:18px;display:block;clip-path:inset(4px round 14px)}
+figcaption{margin-top:.6rem;text-align:center}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:3rem;padding:2.8rem 0}
+.swatch{height:4px;width:52px;border-radius:8px;background:var(--mint);margin-bottom:1.2rem}
+.features article:nth-child(2) .swatch{background:#ffb26d}
+.features article:nth-child(3) .swatch{background:linear-gradient(90deg,#36f2cf,#55a9ff,#ae88ff,#ff5789)}
+.details{display:grid;grid-template-columns: 1fr 1.1fr;gap:6%;padding:3.4rem 0}
+.details p{margin-bottom:.9rem}
+pre{background:#182130;border:1px solid #2b3d52;border-radius:12px;padding:1.2rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;color:#d2fff8;font-size:.9rem}
+code{font-family:ui-monospace,'DejaVu Sans Mono',monospace}
+b{color:var(--text)}
+footer{padding-bottom:3rem}
+@media(max-width:850px){.hero,.features,.details{grid-template-columns:1fr;gap:2.1rem}.lead{max-width:56ch}.hero h1{font-size:clamp(3rem,10vw,4.4rem)}figure{max-width:600px}.features,.details{padding:2.4rem 0}header{gap:.8rem}nav{gap:1.1rem}pre{font-size:.78rem}}
+</style>
+<header>
+  <a class="word" href="./"><img src="logo.svg" width="44" height="44" alt="">NitroChill</a>
+  <nav><a href="#install">Install</a><a href="https://github.com/sachindots/NitroChill/blob/main/docs/GUIDE.md">User guide</a><a href="https://github.com/sachindots/NitroChill">GitHub ↗</a></nav>
+</header>
+<main>
+  <section class="hero">
+    <div>
+      <div class="tag">Acer Nitro AN515-45 &nbsp; / &nbsp; Linux</div>
+      <h1>Fan control &amp;<br>keyboard RGB.</h1>
+      <p class="lead">Keep an eye on both fans, respond to rising temperatures and choose a color for each keyboard zone.</p>
+      <div class="actions"><a class="primary" href="https://github.com/sachindots/NitroChill/releases/download/v0.2.0/nitrochill_0.2.0_amd64.deb">Download .deb ↓</a>
+      <a href="https://github.com/sachindots/NitroChill/releases/tag/v0.2.0">Release notes</a></div>
+      <p class="notes">v0.2.0 preview &nbsp; · &nbsp; Ubuntu 26.04 &nbsp; · &nbsp; x86-64</p>
+    </div>
+    <figure><img src="preview.png" alt="NitroChill dashboard with two fan speeds, CPU and GPU load, Smart Fan, Turbo and a four-zone keyboard"><figcaption>Desktop preview with simulated readings</figcaption></figure>
+  </section>
+  <section class="features" aria-label="Features">
+    <article><div class="swatch"></div><h3>Smart Fan</h3><p>Watch for rising heat, sustained load and NVIDIA thermal throttling. Return to Acer Auto when the laptop cools.</p></article>
+    <article><div class="swatch"></div><h3>Five-minute Turbo</h3><p>Request maximum speed on both fans with one click. The timer returns you to your previous mode.</p></article>
+    <article><div class="swatch"></div><h3>Four-zone lighting</h3><p>Pick four static colors or one of five effects. Set brightness and speed, then save the look for your next boot.</p></article>
+  </section>
+  <section class="details" id="install">
+    <article><h2>Check your model</h2>
+      <p>Only <b>Nitro AN515-45</b> with the <b>Scala_CAS</b> board is enabled. Tested on BIOS V1.14 with a Ryzen 7 5800H and RTX 3060 Laptop GPU. RGB requires the four-zone keyboard.</p>
+      <pre><code>cat /sys/class/dmi/id/product_name
+cat /sys/class/dmi/id/board_name</code></pre>
+      <a href="https://github.com/sachindots/NitroChill#supported-models">Full compatibility table →</a>
+    </article>
+    <article><h2>Install on Ubuntu</h2>
+      <p>Save the package and <a href="https://github.com/sachindots/NitroChill/releases/download/v0.2.0/SHA256SUMS">SHA256SUMS</a> together. Open a terminal in that folder. This installs a community kernel driver and enables a background service.</p>
+      <pre><code>sha256sum --check SHA256SUMS
+sudo apt install build-essential linux-headers-$(uname -r)
+sudo apt install ./nitrochill_0.2.0_amd64.deb
+nitrochill check
+nitrochill</code></pre>
+      <p class="notes">Use one fan controller at a time. Pause heavy work before upgrading. Check airflow if thermal throttling persists.</p>
+      <a href="https://github.com/sachindots/NitroChill/blob/main/docs/REVIEW.md">Read the limitations →</a>
+    </article>
+  </section>
+</main>
+<footer><span>Open source · GPL-2.0-only · Independent of Acer</span><a href="https://github.com/sachindots/NitroChill/issues/new?template=model-request.md">Request a model</a></footer>
+</html>

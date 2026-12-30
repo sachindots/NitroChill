@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="92" alt="">
+
 # NitroChill
 
 Automatic cooling, one-click fan Turbo and four-zone keyboard lighting for the **Acer Nitro AN515-45** on Linux.
@@ -5,6 +7,24 @@ Automatic cooling, one-click fan Turbo and four-zone keyboard lighting for the *
 ![NitroChill GTK dashboard showing sample sensor data and a four-zone keyboard](docs/preview.png)
 
 *Preview with simulated readings.* [User guide](docs/GUIDE.md) · [Releases](https://github.com/sachindots/NitroChill/releases) · [Report an issue](https://github.com/sachindots/NitroChill/issues)
+
+## Supported models
+
+| Acer laptop | Status | Fan and lighting coverage |
+| --- | --- | --- |
+| **Nitro AN515-45 · Scala_CAS · V1.14** | Hardware tested | Ryzen 7 5800H and RTX 3060 Laptop GPU. Dual RPM, Turbo requests and rainbow Wave confirmed on one unit. |
+| AN515-45 · Scala_CAS with other BIOS or GPU variants | Same model, unverified | Model check can pass. Behavior may differ and RGB requires the four-zone option. |
+| AN515-45 with another board | Blocked | No hardware writes. |
+| AN515-44, AN515-46, AN515-55, AN515-57, AN515-58, AN517, Nitro V, Predator and all other models | Unsupported | Installation and driver checks reject them. |
+
+Check the chassis before downloading. These commands do not require sudo.
+
+```sh
+cat /sys/class/dmi/id/{product_name,board_name,bios_version}
+uname -r
+```
+
+[Request another model](https://github.com/sachindots/NitroChill/issues/new?template=model-request.md) · [Engineering review](docs/REVIEW.md) · [Download version 0.2.0](https://github.com/sachindots/NitroChill/releases/tag/v0.2.0)
 
 ## Compatibility
 
@@ -14,12 +34,14 @@ Experimental, unofficial community software. The installer and driver check for 
 
 ## Install on Ubuntu
 
+Upgrading from 0.1.0? Pause heavy workloads first. The installer temporarily returns to firmware control while DKMS rebuilds. Close and reopen the app after upgrading. Your lighting and Auto preference carry over. Adaptive becomes Smart Fan.
+
 Download the .deb and SHA256SUMS from the same [release](https://github.com/sachindots/NitroChill/releases). In the download directory, run
 
 ```sh
 sha256sum --check SHA256SUMS
 sudo apt install build-essential linux-headers-$(uname -r)
-sudo apt install ./nitrochill_0.1.0_amd64.deb
+sudo apt install ./nitrochill_0.2.0_amd64.deb
 nitrochill check
 nitrochill
 ```
@@ -28,8 +50,8 @@ DKMS rebuilds the module for supported kernel updates. With Secure Boot, follow 
 
 ## Controls
 
-- **Adaptive** uses Acer Auto until CPU or GPU heat or sustained load calls for both fans at maximum. After sustained cooling, it hands control back to Acer. This is the initial mode.
-- **Turbo** requests maximum on both fans immediately for five minutes. Press Adaptive or Acer Auto to end it early. Turbo changes fan behavior only. CPU boost clocks, GPU power and the desktop power profile stay untouched.
+- **Smart Fan** uses Acer Auto until a sustained temperature rise near a trigger, high temperature, NVIDIA thermal throttling or sustained load calls for both fans at maximum. After sustained cooling, it hands control back to Acer. This is the initial mode.
+- **Turbo** requests maximum on both fans immediately for five minutes. Press Smart Fan or Acer Auto to end it early. Turbo changes fan behavior only. CPU boost clocks, GPU power and the desktop power profile stay untouched.
 - **Acer Auto** leaves speed selection to the firmware.
 - **Keyboard** supports four static colors and five firmware effects. The keyboard is left alone until you apply a setting. The service remembers the last setting across reboots.
 

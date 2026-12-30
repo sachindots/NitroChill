@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import math
+from pathlib import Path
 import sys
 import gi
 gi.require_version('Gtk', '4.0')
@@ -75,7 +76,7 @@ def slider(low, high, value):
 
 def demo():
     return dict(cpu=74.3, cpu_load=59, gpu=72, gpu_load=97, igpu=64.1, igpu_load=18,
-                cpu_rpm=5460, gpu_rpm=6080, mode='adaptive', remaining=0, requested='turbo',
+                cpu_rpm=5460, gpu_rpm=6080, mode='smart', remaining=0, requested='turbo',
                 reason='NVIDIA load', gpu_state='active', lighting='', trip='', light_error='')
 
 
@@ -84,9 +85,18 @@ class Window:
         self.preview = preview
         self.win = Gtk.ApplicationWindow(application=app, title='NitroChill', default_width=730)
         self.win.add_css_class('main')
-        self.win.set_default_size(730, 645)
+        self.win.set_default_size(730, 660)
+        self.win.set_icon_name('nitrochill')
         header = Gtk.HeaderBar()
-        header.set_title_widget(label('NitroChill', 'title'))
+        brand = row(8)
+        icon_path = Path(__file__).resolve().parents[1] / 'packaging/nitrochill.svg'
+        if not icon_path.exists():
+            icon_path = Path('/usr/share/icons/hicolor/scalable/apps/nitrochill.svg')
+        logo = Gtk.Image.new_from_file(str(icon_path))
+        logo.set_pixel_size(32)
+        brand.append(logo)
+        brand.append(label('NitroChill', 'title'))
+        header.set_title_widget(brand)
         header.pack_start(label('NITRO  /  AN515-45', 'subtitle'))
         self.badge = label('', 'ok')
         header.pack_end(self.badge)
@@ -127,7 +137,7 @@ class Window:
         modes.add_css_class('modes')
         modes.set_homogeneous(True)
         self.buttons = {}
-        for key, name in [('adaptive', 'Adaptive'), ('auto', 'Acer Auto'), ('turbo', 'Turbo  ·  5 min')]:
+        for key, name in [('smart', 'Smart Fan'), ('auto', 'Acer Auto'), ('turbo', 'Turbo  ·  5 min')]:
             btn = button(name, lambda k=key: self.send(k), key)
             modes.append(btn)
             self.buttons[key] = btn
@@ -135,6 +145,10 @@ class Window:
         self.fan_status = label('')
         self.fan_status.set_wrap(True)
         fans.append(self.fan_status)
+        self.warning = label('', 'warn')
+        self.warning.set_wrap(True)
+        self.warning.set_max_width_chars(80)
+        fans.append(self.warning)
         content.append(fans)
         keyboard = column(11, 'panel')
         title = row()
@@ -177,7 +191,7 @@ class Window:
         controls.append(self.apply)
         keyboard.append(controls)
         content.append(keyboard)
-        self.message = label('Adaptive starts Turbo at 85°C CPU, 78°C NVIDIA, 80°C Radeon or sustained 90% load.')
+        self.message = label('Smart Fan watches heat trends, processor load and NVIDIA thermal limits.')
         self.message.set_wrap(True)
         self.message.set_max_width_chars(85)
         content.append(self.message)
@@ -267,6 +281,8 @@ class Window:
     def update(self):
         s = demo() if self.preview else chill.status()
         self.badge.set_text('Preview' if self.preview else 'Live' if s else 'Offline')
+        self.warning.set_text(s.get('warning', ''))
+        self.warning.set_visible(bool(s.get('warning')))
         for btn in [*self.buttons.values(), self.apply]:
             btn.set_sensitive(bool(s))
         for key, (value, bar, load) in self.cards.items():
@@ -299,20 +315,25 @@ class Window:
             widget.remove_css_class('hot')
             if k == 'turbo':
                 widget.set_label(f'Turbo  ·  {remaining//60}:{remaining%60:02d}' if remaining else 'Turbo  ·  5 min')
-                if s['requested'] == 'turbo':
+                if remaining:
                     widget.add_css_class('hot')
-            elif k == s['mode'] and not remaining:
+            elif k == ('smart' if s['mode'] == 'adaptive' else s['mode']) and not remaining:
                 widget.add_css_class('selected')
         state = 'Max requested' if s['requested'] == 'turbo' else 'Acer Auto'
         if remaining:
             state += f'  ·  {remaining//60}:{remaining%60:02d} remaining'
         self.fan_status.set_text(state + '  —  ' + s['reason'])
+        if s['requested'] == 'turbo':
+            self.fan_status.add_css_class('ok')
+        else:
+            self.fan_status.remove_css_class('ok')
         return True
 
 
 def run(preview):
     app = Gtk.Application(application_id='io.github.sachindots.NitroChill',
                           flags=Gio.ApplicationFlags.NON_UNIQUE)
+    Gtk.Window.set_default_icon_name('nitrochill')
     def activate(application):
         style = Gtk.CssProvider()
         style.load_from_data(STYLE)

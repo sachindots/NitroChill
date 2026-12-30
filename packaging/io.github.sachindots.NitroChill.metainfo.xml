@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sachindots.NitroChill</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only</project_license>
+  <name>NitroChill</name>
+  <summary>Control Acer Nitro AN515-45 fans and four-zone keyboard lighting</summary>
+  <developer id="io.github.sachindots"><name>NitroChill contributors</name></developer>
+  <description>
+    <p>Watch CPU and GPU temperatures, utilization and both fan speeds. Smart Fan requests maximum cooling for rising heat or sustained load. Timed Turbo runs both fans at maximum for five minutes.</p>
+    <p>Choose four keyboard colors or use built-in lighting effects. Lighting requires the optional four-zone RGB keyboard.</p>
+    <p>This experimental package only supports the Acer Nitro AN515-45 with the Scala_CAS board. Installation builds an out-of-tree kernel module with DKMS and enables a local system service.</p>
+  </description>
+  <launchable type="desktop-id">io.github.sachindots.NitroChill.desktop</launchable>
+  <provides><binary>nitrochill</binary></provides>
+  <categories><category>System</category></categories>
+  <icon type="stock">nitrochill</icon>
+  <url type="homepage">https://github.com/sachindots/NitroChill</url>
+  <url type="bugtracker">https://github.com/sachindots/NitroChill/issues</url>
+  <url type="help">https://github.com/sachindots/NitroChill/blob/main/docs/GUIDE.md</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Smart Fan and lighting controls with simulated readings</caption>
+      <image type="source">https://raw.githubusercontent.com/sachindots/NitroChill/main/docs/preview.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-30" type="development">
+      <description><p>Smart Fan anticipates rising temperatures and reports thermal throttling.</p></description>
+    </release>
+    <release version="0.1.0" date="2026-12-30" type="development"/>
+  </releases>
+</component>
