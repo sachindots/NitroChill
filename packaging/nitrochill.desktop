@@ -7,3 +7,8 @@ Terminal=false
 Type=Application
 Categories=System;
 Keywords=Acer;Nitro;Fan;Cooling;Keyboard;Turbo;RGB;
+Actions=Widget;
+
+[Desktop Action Widget]
+Name=Open Widget
+Exec=nitrochill --widget

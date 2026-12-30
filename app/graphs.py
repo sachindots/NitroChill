@@ -4,7 +4,9 @@ import math
 from gi.repository import Gtk
 import chill
 
-PENS = ('48e4c5', '79baff', 'ca9cff')
+def palette(dark):
+    return ('62acff','40d5b5','c195ff') if dark else ('0873ee','009d80','9144db')
+
 TEMPS = [('cpu', 'CPU'), ('gpu', 'NVIDIA'), ('igpu', 'Radeon')]
 FANS = [('cpu_rpm', 'CPU fan'), ('gpu_rpm', 'GPU fan')]
 PERIODS = (60, 300, 900, 3600)
@@ -42,6 +44,7 @@ def simulated():
 class Chart(Gtk.DrawingArea):
     def __init__(self, curve=False):
         super().__init__(content_height=166, content_width=300, hexpand=True)
+        self.dark = False
         self.curve = curve
         self.samples = []
         self.seconds = 300
@@ -58,7 +61,11 @@ class Chart(Gtk.DrawingArea):
         self.queue_draw()
 
     def paint(self, _, cr, w, h):
-        left, right, top, base = 48, w-12, 34, h-23
+        left, right, top, base = 41, w-13, 32, h-21
+        muted='abb9d0' if self.dark else '637289'
+        def caption(x,y,label,align=0):
+            text(cr,x,y,label,muted,align)
+
         if right <= left or base <= top:
             return
         cr.select_font_face('DejaVu Sans')
@@ -72,7 +79,7 @@ class Chart(Gtk.DrawingArea):
             suffix = '%'
         else:
             if not self.samples:
-                text(cr, w/2, h/2, 'Waiting for sensor readings…', align=.5, size=14)
+                caption(w/2, h/2, 'Waiting for sensor readings…', align=.5)
                 return
             end = self.samples[-1]['timestamp']
             start = max(end-self.seconds, min(end-12, self.samples[0]['timestamp']))
@@ -94,16 +101,16 @@ class Chart(Gtk.DrawingArea):
         y = lambda v: base-(base-top)*(v-ticks[0])/(ticks[-1]-ticks[0])
         for tick in ticks:
             cr.set_line_width(1)
-            ink(cr, '314155')
+            ink(cr, '424955' if self.dark else 'e6ebf1')
             cr.move_to(left, y(tick))
             cr.line_to(right, y(tick))
             cr.stroke()
             label = 'Auto' if self.curve and tick == 65 else f'{tick}{suffix}'
-            text(cr, left-9, y(tick)+4, label, align=1)
+            caption(left-9, y(tick)+4, label, align=1)
         for i in range(5):
             t = start+(end-start)*i/4
             label = f'{int(t)}°C' if self.curve else 'Now' if i == 4 else '-'+duration(end-t)
-            text(cr, x(t), h-3, label, align=.5 if i in (1,2,3) else i/4)
+            caption(x(t), h-3, label, align=.5 if i in (1,2,3) else i/4)
         if not self.curve:
             for s in rows:
                 if s.get('thermal_slowdown'):
@@ -120,14 +127,14 @@ class Chart(Gtk.DrawingArea):
             cr.line_to(px, base)
             cr.stroke()
             if not self.curve:
-                text(cr, right, 15, duration(end-rows[index]['timestamp'])+' ago', align=1)
+                caption(right, 15, duration(end-rows[index]['timestamp'])+' ago', align=1)
             else:
-                text(cr, right, 15, f"{rows[index]['timestamp']:g}°C", align=1)
+                caption(right, 15, f"{rows[index]['timestamp']:g}°C", align=1)
         for col, (key,name) in enumerate(FANS if self.rpm else TEMPS):
-            color = PENS[col]
+            color = palette(self.dark)[col]
             previous = None
             ink(cr, color)
-            cr.set_line_width(2)
+            cr.set_line_width(1.9)
             for s in rows:
                 v = s.get(key)
                 if v is None:
@@ -154,7 +161,7 @@ class Chart(Gtk.DrawingArea):
                 cr.arc(x(rows[index]['timestamp']), y(selected if selected or not self.curve else 65),
                        3, 0, 2*math.pi)
                 cr.fill()
-            offset = col * ((right-80) / (2 if self.rpm else 3))
+            offset = col * ((right-65) / (2 if self.rpm else 3))
             cr.arc(offset+5, 11, 4, 0, 2*math.pi)
             cr.fill()
-            text(cr, offset+16, 15, name+'  '+value, color, size=12)
+            text(cr, offset+16, 15, name+'  '+value, color, size=11)

@@ -3,10 +3,10 @@ set -eu
 if [ "$1" = configure ]; then
     if [ "$(cat /sys/class/dmi/id/product_name)" = "Nitro AN515-45" ]; then
         kver=$(uname -r)
-        if [ ! -d /var/lib/dkms/nitrochill/0.3.0 ]; then
-            dkms add -m nitrochill -v 0.3.0
+        if [ ! -d /var/lib/dkms/nitrochill/0.4.0 ]; then
+            dkms add -m nitrochill -v 0.4.0
         fi
-        dkms install -m nitrochill -v 0.3.0 -k "$kver"
+        dkms install -m nitrochill -v 0.4.0 -k "$kver"
     fi
     systemctl daemon-reload
     systemctl enable nitrochill.service

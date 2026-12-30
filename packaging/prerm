@@ -5,8 +5,8 @@ case "$1" in
         systemctl stop nitrochill.service || true
         if [ "$1" = remove ]; then systemctl disable nitrochill.service || true; fi
         if [ -d /sys/module/nitrochill ]; then modprobe -r nitrochill; fi
-        if [ -d /var/lib/dkms/nitrochill/0.3.0 ]; then
-            dkms remove -m nitrochill -v 0.3.0 --all
+        if [ -d /var/lib/dkms/nitrochill/0.4.0 ]; then
+            dkms remove -m nitrochill -v 0.4.0 --all
         fi
         ;;
 esac

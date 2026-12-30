@@ -2,11 +2,21 @@
 
 # NitroChill
 
-Smart Fan curves, live temperature and RPM graphs, one-click Turbo and four-zone RGB on **Acer Nitro AN515-45**. Four additional Acer models have experimental support through the Linux acer-wmi driver.
+A compact Linux dashboard and desktop widget for Smart Fan, temperature history, Turbo and four-zone RGB on **Acer Nitro AN515-45**. Four additional Acer models have experimental support through the Linux acer-wmi driver.
 
 ![NitroChill GTK dashboard showing sample temperature histories and both fan speeds](docs/preview.png)
 
 *Preview with simulated readings.* [User guide](docs/GUIDE.md) · [Releases](https://github.com/sachindots/NitroChill/releases) · [Report an issue](https://github.com/sachindots/NitroChill/issues)
+
+## Dashboard and widget
+
+Open **NitroChill Widget** from the app menu or click **Widget** on the dashboard. Drag the top bar to position the widget. It shows CPU and NVIDIA temperatures, both fan speeds, thermal warnings and a five-minute Turbo button.
+
+![Compact widget with simulated temperatures and both RPMs](docs/widget.png)
+
+[Dark theme](docs/dark.png) · [Keyboard editor](docs/keyboard.png) · [Fan curve](docs/curve.png) · [RPM graph](docs/fans.png)
+
+**Already running NitroChill 0.2 or 0.3?** Keep the controller running. Download [NitroChill.pyz](https://github.com/sachindots/NitroChill/releases/download/v0.4.0/NitroChill.pyz) and run `/usr/bin/python3 -Es NitroChill.pyz` as your regular user. Append `--widget` for the compact view. The [read-only monitor](https://github.com/sachindots/NitroChill/releases/download/v0.4.0/NitroChill-Monitor.pyz) supports the same widget. Both clients require the installed service for live readings. Version 0.2 collects history only while the client is open and cannot apply intermediate fan speeds.
 
 ## Supported models
 
@@ -28,7 +38,7 @@ cat /sys/class/dmi/id/{product_name,board_name,bios_version}
 uname -r
 ```
 
-[Request another model](https://github.com/sachindots/NitroChill/issues/new?template=model-request.md) · [Engineering review](docs/REVIEW.md) · [Download version 0.3.0](https://github.com/sachindots/NitroChill/releases/tag/v0.3.0)
+[Request another model](https://github.com/sachindots/NitroChill/issues/new?template=model-request.md) · [Engineering review](docs/REVIEW.md) · [Download version 0.4.0](https://github.com/sachindots/NitroChill/releases/tag/v0.4.0)
 
 ## Compatibility
 
@@ -45,20 +55,19 @@ Download the .deb and SHA256SUMS from the same [release](https://github.com/sach
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install build-essential linux-headers-$(uname -r)
-sudo apt install ./nitrochill_0.3.0_amd64.deb
+sudo apt install ./nitrochill_0.4.0_amd64.deb
 nitrochill check
 nitrochill
 ```
 
 DKMS rebuilds the module for supported kernel updates. With Secure Boot, follow Ubuntu's module signing and MOK enrollment process. Keep Secure Boot enabled if you use it. [Troubleshooting and removal](docs/GUIDE.md#troubleshooting).
 
-## New in 0.3.0
+## New in 0.4.0
 
-- **History** shows temperature and RPM graphs for up to one hour with time ranges, pointer inspection, peaks and markers for reported NVIDIA thermal slowdown. Export samples with `nitrochill history > sensors.csv`. Data stays under /run until service shutdown.
-- **Fan curve** shows the six optional intermediate steps on AN515-45. Enable the curve in this tab and choose Smart Fan. The first release keeps it off by default because physical validation of intermediate speeds is pending. Never enable it on an overheating machine for testing.
-- **Read-only monitor** works without replacing a running service. Download [NitroChill-Monitor.pyz](https://github.com/sachindots/NitroChill/releases/download/v0.3.0/NitroChill-Monitor.pyz) and run `python3 NitroChill-Monitor.pyz` on the laptop. With the 0.2 service, recording begins when the window opens. A 0.3 service also records while the window is closed.
-
-[Curve preview](docs/curve.png) · [RPM preview](docs/fans.png) · [Test coverage and limitations](docs/REVIEW.md)
+- **Overview** groups temperatures, utilization, fan RPM, cooling modes and a five-minute graph. **Cooling** shows how Smart Fan chooses speed and whether intermediate speeds are available.
+- **History** charts up to one hour of temperatures or fan RPM. Inspect samples, see peaks, spot NVIDIA throttling and export the available samples to CSV.
+- **Keyboard** has a four-zone color picker, editable hex values and a shortcut to copy a solid color across the keys. Effects only show the color and direction options they support.
+- **Settings** remembers light or dark appearance and which window opens first. The widget and dashboard can run independently or together.
 
 ## Controls
 
@@ -76,6 +85,7 @@ python3 app/chill.py check       # read-only hardware checks
 python3 app/chill.py status      # read-only values
 python3 app/gui.py --preview     # simulated data, no control commands
 python3 -m unittest discover -s tests -v
+xvfb-run -a python3 tests/ui_smoke.py  # GTK controls and simulated service
 cc -Wall -Werror tests/fan_commands.c -o dist-fan-test && ./dist-fan-test
 make -C driver W=1              # compile only
 ./build.sh                      # package source for DKMS in dist/

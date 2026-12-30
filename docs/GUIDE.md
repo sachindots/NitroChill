@@ -1,4 +1,4 @@
-# Using NitroChill
+# Using NitroChill 0.4.0
 
 ## Model support
 
@@ -7,22 +7,55 @@ Full controls require the Nitro AN515-45 with Scala_CAS. The AN515-58, Predator 
 ## First run
 
 1. Put the laptop on a hard, flat surface with the underside intake and side and rear exhausts unobstructed. Save your work. Start with a light workload.
-2. Install using the [README](../README.md#install-on-ubuntu). Open **NitroChill** from the app menu. Check for **Live** beside the title. A dash indicates an unavailable sensor. The percentages and bars show utilization.
+2. Install using the [README](../README.md#install-on-ubuntu). Open **NitroChill** from the app menu. Check for **Live** beside the title. A dash indicates an unavailable sensor. The percentages show utilization. Each small line shows recent temperatures.
 3. Select **Acer Auto** and note both RPM values. Tap **Turbo**. Listen for a rise in fan noise and check both exhausts and RPMs for 15–30 seconds. Fans already near maximum may change very little. An accepted command alone cannot verify rotation.
 4. Choose **Smart Fan** for everyday use. Watch the temperatures during an ordinary workload. Never deliberately heat the laptop to test the thresholds.
 5. On four-zone keyboards open **Keyboard**, choose **Static**, click the four keyboard zones to pick colors, set brightness and press **Apply lighting**. Check the physical keyboard. The on-screen colors are a preview. The firmware cannot reliably confirm visible colors or Fn-key brightness changes.
 
 If temperatures keep climbing, a fan reads zero under Turbo, the exhaust has no airflow or the system shuts down, stop the load. Return to Acer Auto, shut down if necessary and check the cooling hardware before resuming. Higher fan speed cannot repair a clogged heatsink or failed fan.
 
+## Find a control
+
+| Page | What you can do |
+| --- | --- |
+| Overview | Read CPU, NVIDIA and Radeon temperatures and utilization. Check both RPM values, choose a cooling mode and see the last five minutes. |
+| Cooling | Check why the fans are running, inspect the Smart Fan curve and enable intermediate speeds on compatible installations. |
+| History | Switch between temperature and fan speed, change the time range and export CSV. |
+| Keyboard | Choose an effect, edit the colors and apply brightness, direction and speed where available. This page is hidden for native fan-only models. |
+| Settings | Choose Light or Dark and open first in Dashboard or Widget. Check dashboard and service versions and open the guide or releases. |
+
+The three buttons at the top left close, minimize and maximize the dashboard. Drag the header or blank sidebar to move the window. Appearance, startup view and history range are saved for your desktop account under `$XDG_CONFIG_HOME/nitrochill/appearance.json`, normally in `~/.config`. Fan and lighting settings apply to the laptop.
+
+## Desktop widget
+
+Click **Widget**, search for **NitroChill Widget** in Ubuntu, or use `nitrochill --widget` after installing the 0.4 package. The widget is a separate window. Drag the header to move it. Window stacking follows your desktop environment. On desktops that offer it, use the window menu to keep it above other apps.
+
+- The widget shows CPU and NVIDIA temperatures, both RPM readings, a short temperature trace and cooling warnings. **Maximum** means the controller is requesting full cooling. Check both RPM readings for physical response.
+- Press **Turbo · 5 min** for maximum cooling. Press **Cancel** on the countdown to return to your previous mode. Smart Fan may keep both fans at maximum if the laptop is hot.
+- Use the arrow button to reopen the dashboard. You can close either window and keep the other. Closing both leaves the cooling service running.
+- Choose **Settings → Open in → Widget** to start small on the next launch. This preference does not add a login startup task.
+
 ## History
 
-Open **History**. Use the left menu to switch between temperature and fan speed. Select a maximum of one minute, five minutes, fifteen minutes or one hour on the right. The horizontal axis shows elapsed time relative to the newest sample. The graph grows as readings arrive. Hover over a line to see the values at that time. Peak is the highest available value across the series in view.
+Open **History**. Use **Temperature** or **Fan speed** at the top. Select a maximum of one minute, five minutes, fifteen minutes or one hour on the right. The horizontal axis shows elapsed time relative to the newest sample. The graph grows as readings arrive. Hover over a line to see the values at that time. Peak is the highest available value across the series in view.
 
-Orange marks along the top indicate that NVIDIA reported thermal throttling. Gaps mean a sensor was unavailable, the GPU was asleep or samples were interrupted. The X axis includes time spent asleep. No artificial zeroes are added. The service stores up to 1,201 samples in a rolling file in /run, with no network upload. Restarting the service or rebooting clears it. The history is readable locally by other users on this computer.
+Orange marks along the top indicate that NVIDIA reported thermal throttling. Gaps mean a sensor was unavailable, the GPU was asleep or samples were interrupted. The X axis includes time spent asleep. No artificial zeroes are added. Service 0.3 and later store up to 1,201 samples in a rolling file in /run, with no network upload. Restarting the service or rebooting clears it. The history is readable locally by other users on this computer.
 
-To save the available readings, run `nitrochill history > sensors.csv`. The timestamp counts seconds since boot, including suspend time. Fan speed is RPM. Temperatures are degrees Celsius. Requests are Auto, Turbo or a percent. A request is not a measured RPM.
+Choose **Export CSV** to save all available samples, including those outside the selected range. With the 0.3 or newer package you can also run `nitrochill history > sensors.csv`. The timestamp counts seconds since boot, including suspend time. Fan speed is RPM. Temperatures are degrees Celsius. Requests are Auto, Turbo or a percent. A request is not a measured RPM.
 
-Have an older NitroChill service and a busy laptop? Download **NitroChill-Monitor.pyz** and run `python3 NitroChill-Monitor.pyz` in the download directory. It reads the existing service without changing any settings. With version 0.2, history builds only while this window is open. No driver installation is needed for this viewer.
+## Update the interface while the laptop is busy
+
+If NitroChill 0.2 or 0.3 is running, download **NitroChill.pyz** or **NitroChill-Monitor.pyz** and **SHA256SUMS** from the [0.4.0 release](https://github.com/sachindots/NitroChill/releases/tag/v0.4.0). Check the downloaded files with `sha256sum --check --ignore-missing SHA256SUMS`. Use your normal desktop account. These clients use the existing service and leave its driver running.
+
+| Purpose | Command |
+| --- | --- |
+| Dashboard with controls | `/usr/bin/python3 -Es NitroChill.pyz` |
+| Widget with controls | `/usr/bin/python3 -Es NitroChill.pyz --widget` |
+| View readings only | `/usr/bin/python3 -Es NitroChill-Monitor.pyz` |
+| Read-only widget | `/usr/bin/python3 -Es NitroChill-Monitor.pyz --widget` |
+| Explore simulated data | `/usr/bin/python3 -Es NitroChill.pyz --preview` |
+
+With service 0.2, history starts when the first window opens and ends when the client exits. The curve remains a preview. Version 0.3 or later records history in the service. Upgrade the full package only when the laptop is idle.
 
 ## Cooling modes
 
@@ -49,7 +82,7 @@ Closing the window leaves the service running. Auto or Smart Fan persists. Timed
 
 ## Optional smooth curve
 
-On the AN515-45, select **Smart Fan**, open **Fan curve**, then choose **Enable smooth curve**. This setting persists. It starts disabled. Switch back with **Disable smooth curve** or choose **Acer Auto** for immediate firmware control. Only try the new intermediate settings while the machine is cool and supervised. Physical response has not yet been verified. Avoid running a second controller.
+On the AN515-45, select **Smart Fan**, open **Cooling**, then choose **Enable** beside **Smooth curve**. This setting persists. It starts disabled. Switch back with **Disable** or choose **Acer Auto** for immediate firmware control. Only try the new intermediate settings while the machine is cool and supervised. Physical response has not yet been verified. Avoid running a second controller.
 
 Both fans take the highest target from these three sensor columns. Hover over the graph to inspect the mapping. Percentages are requested duty, not measured speed.
 
@@ -69,20 +102,21 @@ Intermediate control requires valid temperatures and both tachometers. A sleepin
 
 ## Lighting
 
-- **Static** lets you set four zones from left to right. To set a solid color, pick the same color for each zone.
+- **Static** lets you set four zones from left to right. Click each zone or type a six-digit hex color such as `#30EAC9`. For a solid backlight, choose the first color and press **Copy first color to all**.
 - **Breathing**, **Shifting** and **Zoom** use a single selected color. **Neon** and **Wave** use the keyboard's palette. Direction applies to Wave and Shifting.
 - Brightness runs from 0 to 100. Speed runs from 1 to 9 for effects. Use 0 brightness to turn the backlight off. Press **Apply lighting** to save.
 - The last applied colors are system-wide. A firmware timeout or Fn brightness shortcut can change what you see. Apply again to restore it. Before removing the tool, select a visible static color that you want to keep. The keyboard controller may remember it even after uninstalling.
 
-## Upgrade from 0.1 or 0.2
+## Upgrade the installed service
 
-Pause heavy workloads, close the old window and install the new package with `sudo apt install ./nitrochill_0.3.0_amd64.deb`. Firmware controls cooling while the driver rebuilds. Reopen NitroChill. The old Adaptive setting becomes Smart Fan and `nitrochill adaptive` still works. The saved lighting setting carries over.
+Pause heavy workloads, close the old window and install the new package with `sudo apt install ./nitrochill_0.4.0_amd64.deb`. Firmware controls cooling while the driver rebuilds. Reopen NitroChill. The old Adaptive setting becomes Smart Fan and `nitrochill adaptive` still works. The saved lighting setting carries over.
 
 The optional AN515-45 setting is also available as `nitrochill curve on` or `nitrochill curve off`.
 
 ## Terminal shortcuts
 
 ```sh
+nitrochill --widget
 nitrochill check
 nitrochill status
 nitrochill history > sensors.csv

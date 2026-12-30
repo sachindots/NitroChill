@@ -7,7 +7,7 @@
   <summary>Monitor Acer temperatures and control cooling fans</summary>
   <developer id="io.github.sachindots"><name>NitroChill contributors</name></developer>
   <description>
-    <p>Watch CPU and GPU temperatures, utilization and both fan speeds. Smart Fan requests maximum cooling for rising heat or sustained load. Timed Turbo runs both fans at maximum for five minutes.</p>
+    <p>Open the dashboard or the compact desktop widget. Watch CPU and GPU temperatures, utilization and both fan speeds. Smart Fan requests maximum cooling for rising heat or sustained load. Timed Turbo runs both fans at maximum for five minutes.</p>
     <p>Choose four keyboard colors or use built-in lighting effects. Lighting requires the optional four-zone RGB keyboard.</p>
     <p>The experimental smooth curve and RGB require Nitro AN515-45 with the Scala_CAS board and a locally compiled DKMS driver. Four other Acer models can use native dual-fan controls. Installation starts a local service.</p>
   </description>
@@ -26,6 +26,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-30" type="development">
+      <description><p>Redesigned dashboard with light and dark themes, a compact widget with Turbo, editable keyboard colors and CSV export from History.</p></description>
+    </release>
     <release version="0.3.0" date="2026-12-30" type="development">
       <description><p>Adds opt-in stepped cooling, one hour of local sensor history, CSV export and native Acer fan support.</p></description>
     </release>

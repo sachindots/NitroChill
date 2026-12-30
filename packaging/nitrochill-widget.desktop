@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=NitroChill Widget
+Comment=Show CPU and GPU temperatures, fan speeds and five-minute Turbo
+Exec=nitrochill --widget
+Icon=nitrochill
+Terminal=false
+Type=Application
+Categories=System;
+Keywords=Acer;Nitro;Fan;Cooling;Turbo;Monitor;
