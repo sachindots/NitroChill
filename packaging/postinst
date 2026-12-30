@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    kver=$(uname -r)
+    if [ ! -d /var/lib/dkms/nitrochill/0.1.0 ]; then
+        dkms add -m nitrochill -v 0.1.0
+    fi
+    dkms install -m nitrochill -v 0.1.0 -k "$kver"
+    systemctl daemon-reload
+    systemctl enable nitrochill.service
+    systemctl restart nitrochill.service || echo "Check journalctl -u nitrochill and the module signing status." >&2
+fi

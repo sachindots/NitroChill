@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+if [ "$(cat /sys/class/dmi/id/sys_vendor)" != Acer ] ||
+   [ "$(cat /sys/class/dmi/id/product_name)" != "Nitro AN515-45" ] ||
+   [ "$(cat /sys/class/dmi/id/board_name)" != Scala_CAS ] ||
+   [ ! -d /sys/bus/wmi/devices/7A4DDFE7-5B5D-40B4-8595-4408E0CC7F56 ]; then
+    echo "NitroChill supports Acer Nitro AN515-45 (Scala_CAS) with gaming WMI only." >&2
+    exit 1
+fi
+if [ ! -e "/lib/modules/$(uname -r)/build/Makefile" ]; then
+    echo "Install linux-headers-$(uname -r) first." >&2
+    exit 1
+fi
+for name in acer_fan_ctl acer_kbd_rgb linuwu_sense facer acer_nitro_ec acer_rgb acer_wmi_gaming; do
+    if [ -d "/sys/module/$name" ]; then
+        echo "Remove competing driver $name before installing." >&2
+        exit 1
+    fi
+done
+for service in nbfc_service nbfc nitrosense-daemon coolercontrold fancontrol; do
+    if systemctl is-active --quiet "$service"; then
+        echo "Check and stop competing controller $service first." >&2
+        exit 1
+    fi
+done

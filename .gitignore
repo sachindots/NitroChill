@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+driver/*.o
+driver/*.mod*
+driver/*.ko
+driver/*.symvers
+driver/.*.cmd
+driver/modules.order
+driver/.tmp_versions/
+dist/

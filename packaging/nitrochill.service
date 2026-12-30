@@ -1,0 +1,32 @@
+[Unit]
+Description=NitroChill adaptive cooling for the Acer Nitro AN515-45
+After=systemd-modules-load.service systemd-logind.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/python3 -I /usr/lib/nitrochill/chill.py check
+ExecStartPre=+/usr/sbin/modprobe nitrochill
+ExecStart=/usr/bin/python3 -I /usr/lib/nitrochill/chill.py daemon
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=8
+RuntimeDirectory=nitrochill
+RuntimeDirectoryMode=0755
+StateDirectory=nitrochill
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

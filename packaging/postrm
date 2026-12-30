@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+if [ "$1" = purge ]; then
+    for file in mode rgb mode.tmp rgb.tmp; do
+        if [ -f "/var/lib/nitrochill/$file" ]; then unlink "/var/lib/nitrochill/$file"; fi
+    done
+    rmdir /var/lib/nitrochill 2>/dev/null || true
+fi
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    systemctl daemon-reload || true
+fi
